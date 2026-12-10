@@ -85,7 +85,7 @@ class _ViewState extends State<_View> {
                   child: MobileScanner(
                     controller: _controller,
                     onDetect: _onDetect,
-                    errorBuilder: (context, error, _) => ColoredBox(
+                    errorBuilder: (context, error) => ColoredBox(
                       color: Colors.black,
                       child: Center(
                         child: Padding(

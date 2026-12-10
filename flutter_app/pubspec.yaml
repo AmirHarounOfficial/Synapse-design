@@ -41,7 +41,7 @@ dependencies:
 
   # Feature packages
   signature: ^5.5.0
-  mobile_scanner: ^6.0.2
+  mobile_scanner: ^7.5.0
   image_picker: ^1.1.2
   fl_chart: ^0.69.2
   hijri: ^3.0.0
