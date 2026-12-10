@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import '../../../core/auth/session.dart';
+import '../../../core/localization/app_language.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../data/models/auth_user.dart';
@@ -21,7 +22,8 @@ class AuthRepository {
       });
       final token = res.data['token'] as String;
       await _api.setToken(token);
-      return AuthUser.fromJson(res.data['user'] as Map<String, dynamic>);
+      final user = AuthUser.fromJson(res.data['user'] as Map<String, dynamic>);
+      return await syncLocale(user);
     } on DioException catch (e) {
       throw AuthException(_messageFor(e));
     }
@@ -31,7 +33,7 @@ class AuthRepository {
     final res = await _api.dio.get('/auth/me');
     final user = AuthUser.fromJson(res.data['user'] as Map<String, dynamic>);
     Session.signIn(user);
-    return user;
+    return syncLocale(user);
   }
 
   Future<void> logout() async {
@@ -42,6 +44,19 @@ class AuthRepository {
     }
     await _api.clearToken();
     Session.signOut();
+  }
+
+  /// The server writes notifications in the language saved on the account, so
+  /// keep it the same as the app's language. Failures are ignored: the next
+  /// sign-in or language change tries again.
+  Future<AuthUser> syncLocale([AuthUser? user]) async {
+    final current = user ?? Session.user;
+    if (current == null || current.locale == AppLanguage.code) return current ?? user!;
+    try {
+      return await updateMe(locale: AppLanguage.code);
+    } on Object {
+      return current;
+    }
   }
 
   /// Public: what an invitation code is for (school, child's first name).

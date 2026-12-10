@@ -197,6 +197,7 @@ class _NurseSettingsScreenState extends State<NurseSettingsScreen> {
                     TextFormField(
                       controller: _phone,
                       keyboardType: TextInputType.phone,
+                      textDirection: TextDirection.ltr, // numbers read left to right in Arabic too
                       decoration: nurseInput(context.tr(en: 'Mobile', ar: 'رقم الهاتف المحمول'), hint: JoTokens.phoneHint),
                       validator: (v) {
                         final p = (v ?? '').trim();
