@@ -22,7 +22,13 @@ set_env() {
 }
 
 set_env APP_ENV "${APP_ENV:-local}"
-set_env APP_URL "${APP_URL:-https://api.schookeep.com}"
+set_env APP_DEBUG "${APP_DEBUG:-false}"
+set_env LOG_LEVEL "${LOG_LEVEL:-warning}"
+set_env APP_URL "${APP_URL:-https://jo.schookeep.com}"
+set_env APP_TIMEZONE "${APP_TIMEZONE:-Asia/Amman}"
+# A fixed key from the environment survives rebuilds of the image.
+[ -n "${APP_KEY:-}" ] && set_env APP_KEY "${APP_KEY}"
+[ -n "${OPENROUTER_API_KEY:-}" ] && set_env OPENROUTER_API_KEY "${OPENROUTER_API_KEY}"
 set_env DB_CONNECTION "${DB_CONNECTION:-mysql}"
 set_env DB_HOST "${DB_HOST:-db}"
 set_env DB_PORT "${DB_PORT:-3306}"
@@ -51,9 +57,14 @@ until php -r "exit((function(){try{new PDO('mysql:host='.getenv('DB_HOST').';por
 done
 echo "Database is up."
 
-# Migrate + seed (idempotent seeders). Use --force in non-interactive container.
 php artisan migrate --force --no-interaction
-php artisan db:seed --force --no-interaction || true
+# Demo data only into an empty database: the demo seeder resets the demo
+# accounts' passwords, so it must never run again once the school uses it.
+if [ "${SEED_DEMO_DATA:-false}" = "true" ] && [ "$(php artisan tinker --execute='echo \App\Models\User::count();' 2>/dev/null | tail -n1)" = "0" ]; then
+  php artisan db:seed --force --no-interaction
+fi
+php artisan config:cache >/dev/null 2>&1 || true
+php artisan route:cache >/dev/null 2>&1 || true
 
 # Public symlink so uploaded files (local 'public' disk) are served at /storage/...
 php artisan storage:link >/dev/null 2>&1 || true

@@ -1,0 +1,61 @@
+# SchooKeep Jordan production stack (jo.schookeep.com): Laravel API + MySQL.
+#
+# Secrets come from a `.env.deploy` file next to this one on the server (not in
+# git): APP_KEY, DB_PASSWORD, MYSQL_ROOT_PASSWORD, optional OPENROUTER_API_KEY.
+#
+#   docker compose -p schookeep-jo -f docker-compose.prod.yml --env-file .env.deploy up -d --build
+#
+# The API listens only on 127.0.0.1:8010; nginx on the host serves it over
+# HTTPS. The database has no published port.
+services:
+  app:
+    build: .
+    container_name: schookeep_jo_api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8010:8000"
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: https://jo.schookeep.com
+      APP_KEY: ${APP_KEY:?set APP_KEY in .env.deploy}
+      APP_TIMEZONE: Asia/Amman
+      LOG_LEVEL: warning
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: schookeep_jo
+      DB_USERNAME: schookeep_jo
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.deploy}
+      CACHE_STORE: database
+      SESSION_DRIVER: database
+      QUEUE_CONNECTION: database
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      PHP_CLI_SERVER_WORKERS: "4"
+    volumes:
+      - uploads:/var/www/html/storage/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.0
+    container_name: schookeep_jo_db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: schookeep_jo
+      MYSQL_USER: schookeep_jo
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env.deploy}
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db:
+  uploads:
