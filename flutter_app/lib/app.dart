@@ -26,7 +26,7 @@ class SchooKeepApp extends StatelessWidget {
         child: BlocBuilder<LocaleCubit, LocaleState>(
           builder: (context, state) {
             return MaterialApp.router(
-              title: 'SchooKeep',
+              title: 'SchooKeep Jordan',
               debugShowCheckedModeBanner: false,
               theme: SchooKeepTheme.light(),
               routerConfig: appRouter,
