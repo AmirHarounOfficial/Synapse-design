@@ -5,16 +5,18 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../../core/constants/jo_tokens.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/launch.dart';
 
 /// Full-width red (or outline) button with Jordan's single emergency number
-/// ([JoTokens.emergencyNumber], 911). The app cannot place calls, so it shows
-/// the number large and copies it for the phone's dialler.
+/// ([JoTokens.emergencyNumber], 911). Opens the phone's dialler; where the
+/// device cannot call (web, desktop) it shows the number large and copies it.
 class EmergencyCallButton extends StatelessWidget {
   const EmergencyCallButton({super.key, this.variant = EmergencyCallVariant.danger});
 
   final EmergencyCallVariant variant;
 
   Future<void> _show(BuildContext context) async {
+    if (await Launch.call(JoTokens.emergencyNumber)) return;
     await Clipboard.setData(const ClipboardData(text: JoTokens.emergencyNumber));
     if (!context.mounted) return;
     await showDialog<void>(

@@ -7,6 +7,7 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/router/safe_back.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/launch.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/models/auth_user.dart';
 import '../../../data/models/bus_route.dart';
@@ -148,9 +149,10 @@ class _RouteCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: InkWell(
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: r.driverPhone!));
-                  showSnack(context, context.trRead(en: 'Number copied.', ar: 'تم نسخ الرقم.'));
+                onTap: () async {
+                  if (await Launch.call(r.driverPhone!)) return;
+                  await Clipboard.setData(ClipboardData(text: r.driverPhone!));
+                  if (context.mounted) showSnack(context, context.trRead(en: 'Number copied.', ar: 'تم نسخ الرقم.'));
                 },
                 child: Row(
                   children: [
@@ -160,7 +162,7 @@ class _RouteCard extends StatelessWidget {
                         textDirection: TextDirection.ltr,
                         style: const TextStyle(fontSize: 13, color: SchooKeepColors.primary, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 6),
-                    const Icon(LucideIcons.copy, size: 12, color: SchooKeepColors.textSecondary),
+                    const Icon(LucideIcons.phoneCall, size: 12, color: SchooKeepColors.textSecondary),
                   ],
                 ),
               ),

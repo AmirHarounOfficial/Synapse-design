@@ -8,6 +8,7 @@ import '../../../core/localization/l10n_ext.dart';
 import '../../../core/network/data_state.dart';
 import '../../../core/router/safe_back.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/launch.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/models/activity_restriction.dart';
 import '../../../data/models/student.dart';
@@ -450,7 +451,17 @@ class _ViewState extends State<_View> {
             leading: NurseAvatar(g.name.isEmpty ? '?' : g.name.substring(0, 1), size: 36),
             title: '${g.name}${g.isPrimary ? ' · ${context.tr(en: 'primary', ar: 'أساسي')}' : ''}',
             subtitle: [if (g.relationship != null) g.relationship!, if (g.phone != null) g.phone!, if (g.email != null) g.email!].join(' · '),
-            trailing: IconButton(
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (g.phone != null)
+                IconButton(
+                  tooltip: context.tr(en: 'Call', ar: 'اتصال'),
+                  icon: const Icon(LucideIcons.phone, size: 18, color: SchooKeepColors.primary),
+                  onPressed: () async {
+                    if (await Launch.call(g.phone!)) return;
+                    if (context.mounted) nurseSnack(context, context.tr(en: 'Calls are not available on this device: ${g.phone}', ar: 'لا يمكن الاتصال من هذا الجهاز: ${g.phone}'));
+                  },
+                ),
+              IconButton(
               tooltip: context.tr(en: 'Remove link', ar: 'إزالة الارتباط'),
               icon: const Icon(LucideIcons.userX, size: 18, color: SchooKeepColors.error),
               onPressed: _busy
@@ -470,6 +481,7 @@ class _ViewState extends State<_View> {
                       }
                     },
             ),
+            ]),
           ),
       ],
     );

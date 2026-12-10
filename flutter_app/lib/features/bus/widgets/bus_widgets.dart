@@ -9,6 +9,7 @@ import '../../../core/di/service_locator.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/network/data_state.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/launch.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/models/bus_route.dart';
 import '../../../data/models/student.dart';
@@ -298,13 +299,15 @@ class BusAdvisoryBanner extends StatelessWidget {
 
 /// Emergency number for Jordan (ambulance, civil defence, police).
 ///
-/// The app has no dialler package, so this shows the number in large type
-/// with a copy action instead of pretending to place the call.
+/// Opens the phone's dialler with 911; where the device cannot call it shows
+/// the number in large type with a copy action.
 class BusEmergencyButton extends StatelessWidget {
   const BusEmergencyButton({super.key});
 
-  void _open(BuildContext context) {
-    showDialog<void>(
+  Future<void> _open(BuildContext context) async {
+    if (await Launch.call(JoTokens.emergencyNumber)) return;
+    if (!context.mounted) return;
+    await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(context.tr(en: 'Emergency', ar: 'طوارئ')),

@@ -9,6 +9,7 @@ import '../../../core/localization/l10n_ext.dart';
 import '../../../core/network/data_state.dart';
 import '../../../core/router/safe_back.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/launch.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/models/document.dart';
 import '../../../data/repositories/document_repository.dart';
@@ -139,6 +140,14 @@ class _ViewState extends State<_View> {
                           const Icon(LucideIcons.fileText, color: SchooKeepColors.primary),
                           const SizedBox(width: 8),
                           Expanded(child: SelectableText(url, style: const TextStyle(fontSize: 12))),
+                          IconButton(
+                            tooltip: context.tr(en: 'Open file', ar: 'فتح الملف'),
+                            icon: const Icon(LucideIcons.externalLink, size: 18),
+                            onPressed: () async {
+                              if (await Launch.open(url)) return;
+                              if (context.mounted) nurseSnack(context, context.tr(en: 'The file could not be opened. Copy the link instead.', ar: 'تعذّر فتح الملف. انسخي الرابط بدلاً من ذلك.'));
+                            },
+                          ),
                           IconButton(
                             tooltip: context.tr(en: 'Copy link', ar: 'نسخ الرابط'),
                             icon: const Icon(LucideIcons.copy, size: 18),
