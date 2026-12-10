@@ -35,6 +35,13 @@ class Student extends Model
             ->withTimestamps();
     }
 
+    public function busRoutes(): BelongsToMany
+    {
+        return $this->belongsToMany(BusRoute::class, 'bus_route_student')
+            ->withPivot(['stop_name', 'stop_order'])
+            ->withTimestamps();
+    }
+
     public function authorizedPersons(): HasMany
     {
         return $this->hasMany(AuthorizedPerson::class);

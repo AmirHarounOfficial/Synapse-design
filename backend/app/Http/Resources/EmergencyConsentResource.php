@@ -18,6 +18,8 @@ class EmergencyConsentResource extends JsonResource
             'status' => $this->status,
             'details' => $this->details,
             'responded_at' => $this->responded_at?->toIso8601String(),
+            'created_at' => $this->created_at?->toIso8601String(),
+            'student_name' => $this->whenLoaded('student', fn () => $this->student->name),
         ];
     }
 }

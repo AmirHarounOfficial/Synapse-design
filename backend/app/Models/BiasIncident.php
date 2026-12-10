@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class BiasIncident extends Model
 {
     protected $fillable = [
+        'school_id',
         'student_id',
         'student_name',
         'reporter_id',

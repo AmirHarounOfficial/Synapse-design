@@ -32,4 +32,18 @@ class NotificationController extends Controller
 
         return new AppNotificationResource($notification);
     }
+
+    /// POST /api/notifications/read-all
+    public function readAll(Request $request)
+    {
+        AppNotification::where('user_id', $request->user()->id)->whereNull('read_at')->update(['read_at' => now()]);
+
+        return response()->json(['message' => 'All notifications marked as read.']);
+    }
+
+    /// GET /api/notifications/unread-count
+    public function unreadCount(Request $request)
+    {
+        return response()->json(['count' => AppNotification::where('user_id', $request->user()->id)->whereNull('read_at')->count()]);
+    }
 }

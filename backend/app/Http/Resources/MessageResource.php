@@ -23,6 +23,7 @@ class MessageResource extends JsonResource
             'body' => $this->body,
             'status' => $this->status,
             'parent_message_id' => $this->parent_message_id,
+            'replies_count' => $this->whenCounted('replies'),
             'read_at' => $this->read_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),

@@ -10,6 +10,7 @@ class Pickup extends Model
     protected $fillable = [
         'student_id', 'authorized_person_id', 'security_guard_id',
         'method', 'status', 'released_at', 'notes',
+        'handled_by', 'location', 'bus_route_id', 'stop_name',
     ];
 
     protected function casts(): array
@@ -29,8 +30,13 @@ class Pickup extends Model
         return $this->belongsTo(AuthorizedPerson::class);
     }
 
-    public function securityGuard(): BelongsTo
+    public function handler(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'security_guard_id');
+        return $this->belongsTo(User::class, 'handled_by');
+    }
+
+    public function busRoute(): BelongsTo
+    {
+        return $this->belongsTo(BusRoute::class);
     }
 }

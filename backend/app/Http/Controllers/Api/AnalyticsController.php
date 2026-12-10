@@ -102,8 +102,9 @@ class AnalyticsController extends Controller
             'total_students' => $totalStudents,
             'students_with_approved_document' => $studentsWithApprovedDoc,
             'students_with_approved_document_pct' => $approvedPct,
+            'medications_awaiting_parent' => $this->medicationsForSchool($schoolId)->where('status', 'pending')->whereNull('parent_authorized_at')->count(),
+            'medications_awaiting_review' => $this->medicationsForSchool($schoolId)->where('status', 'pending')->whereNotNull('parent_authorized_at')->count(),
             'medications_needing_physician_review' => $this->medicationsForSchool($schoolId)
-                ->where('requires_physician', true)
                 ->where('status', 'pending')
                 ->count(),
             'low_supply_medications' => $this->lowSupplyQuery($schoolId)->count(),

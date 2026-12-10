@@ -8,30 +8,6 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('counselor_tags', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('student_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('counselor_id')->nullable()->constrained('users')->nullOnDelete();
-            $table->json('tags')->nullable();
-            $table->text('notes')->nullable();
-            $table->string('context')->nullable();
-            $table->dateTime('tagged_at')->nullable();
-            $table->timestamps();
-        });
-
-        Schema::create('counselor_reports', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('student_id')->nullable()->constrained()->nullOnDelete();
-            $table->foreignId('counselor_id')->nullable()->constrained('users')->nullOnDelete();
-            $table->string('type');
-            $table->string('period')->nullable();
-            $table->string('status')->default('draft'); // draft|generated|submitted
-            $table->boolean('submitted_to_parent')->default(false);
-            $table->dateTime('generated_at')->nullable();
-            $table->json('content')->nullable();
-            $table->timestamps();
-        });
-
         Schema::create('app_notifications', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
@@ -73,7 +49,5 @@ return new class extends Migration
         Schema::dropIfExists('weather_advisories');
         Schema::dropIfExists('audit_logs');
         Schema::dropIfExists('app_notifications');
-        Schema::dropIfExists('counselor_reports');
-        Schema::dropIfExists('counselor_tags');
     }
 };

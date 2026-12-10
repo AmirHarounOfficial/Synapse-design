@@ -26,7 +26,7 @@ class PharmacyInventorySeeder extends Seeder
                 'unit' => 'tablets',
                 'location' => 'Cabinet A-1',
                 'expiry_date' => '2027-11-15',
-                'supplier' => 'Julphar Pharmaceuticals',
+                'supplier' => 'Hikma Pharmaceuticals',
                 'status' => 'active',
                 'notes' => 'General fever & pain relief stock.',
             ],
@@ -40,7 +40,7 @@ class PharmacyInventorySeeder extends Seeder
                 'unit' => 'bottles',
                 'location' => 'Fridge 1',
                 'expiry_date' => '2027-06-30',
-                'supplier' => 'Gulf Pharmaceutical Industries',
+                'supplier' => 'Dar Al Dawa',
                 'status' => 'low_stock',
                 'notes' => 'Keep refrigerated between 2-8°C.',
             ],
@@ -96,7 +96,7 @@ class PharmacyInventorySeeder extends Seeder
                 'unit' => 'tablets',
                 'location' => 'Cabinet A-2',
                 'expiry_date' => '2027-05-10',
-                'supplier' => 'Julphar Pharmaceuticals',
+                'supplier' => 'Hikma Pharmaceuticals',
                 'status' => 'out_of_stock',
                 'notes' => 'Seasonal allergy relief. Order replenishment urgent.',
             ],
@@ -105,7 +105,7 @@ class PharmacyInventorySeeder extends Seeder
         foreach ($itemsData as $data) {
             $data['created_by'] = $nurseId;
             $data['updated_by'] = $nurseId;
-            $item = PharmacyInventoryItem::create($data);
+            $item = PharmacyInventoryItem::create($data + ['school_id' => $nurse?->school_id]);
 
             // Record initial audit log
             PharmacyInventoryLog::create([

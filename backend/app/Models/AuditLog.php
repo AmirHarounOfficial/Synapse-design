@@ -10,7 +10,7 @@ class AuditLog extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'user_id', 'action', 'entity_type', 'entity_id', 'meta', 'ip', 'created_at',
+        'school_id', 'user_id', 'action', 'entity_type', 'entity_id', 'meta', 'ip', 'created_at',
     ];
 
     protected function casts(): array

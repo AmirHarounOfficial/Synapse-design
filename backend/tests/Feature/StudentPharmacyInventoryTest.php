@@ -20,7 +20,7 @@ class StudentPharmacyInventoryTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $school = School::create(['name' => 'School A', 'code' => 'A', 'emirate' => 'Dubai']);
+        $school = School::create(['name' => 'School A', 'code' => 'A', 'region' => 'Amman']);
         $this->student = Student::create(['school_id' => $school->id, 'name' => 'Student A']);
         Sanctum::actingAs(User::factory()->create(['school_id' => $school->id, 'role' => Role::Nurse]));
     }
@@ -63,22 +63,22 @@ class StudentPharmacyInventoryTest extends TestCase
 
     public function test_other_schools_student_inventory_cannot_be_read_or_changed(): void
     {
-        $school = School::create(['name' => 'School B', 'code' => 'B', 'emirate' => 'Dubai']);
+        $school = School::create(['name' => 'School B', 'code' => 'B', 'region' => 'Amman']);
         $student = Student::create(['school_id' => $school->id, 'name' => 'Other student']);
         $item = PharmacyInventoryItem::create($this->payload($student->id));
-        $this->getJson('/api/pharmacy-inventory?student_id='.$student->id)->assertForbidden();
-        $this->getJson('/api/pharmacy-inventory/logs?student_id='.$student->id)->assertForbidden();
-        $this->getJson('/api/pharmacy-inventory/'.$item->id)->assertForbidden();
-        $this->patchJson('/api/pharmacy-inventory/'.$item->id, ['stock_quantity' => 0])->assertForbidden();
-        $this->deleteJson('/api/pharmacy-inventory/'.$item->id)->assertForbidden();
-        $this->postJson('/api/pharmacy-inventory', $this->payload($student->id))->assertForbidden();
+        $this->getJson('/api/pharmacy-inventory?student_id='.$student->id)->assertNotFound();
+        $this->getJson('/api/pharmacy-inventory/logs?student_id='.$student->id)->assertNotFound();
+        $this->getJson('/api/pharmacy-inventory/'.$item->id)->assertNotFound();
+        $this->patchJson('/api/pharmacy-inventory/'.$item->id, ['stock_quantity' => 0])->assertNotFound();
+        $this->deleteJson('/api/pharmacy-inventory/'.$item->id)->assertNotFound();
+        $this->postJson('/api/pharmacy-inventory', $this->payload($student->id))->assertNotFound();
         $this->getJson('/api/students?for_inventory=1')->assertJsonCount(1, 'data');
     }
 
     public function test_invalid_student_and_non_nurse_access_are_rejected(): void
     {
         $this->postJson('/api/pharmacy-inventory', $this->payload(999))->assertUnprocessable();
-        Sanctum::actingAs(User::factory()->create(['role' => Role::Teacher]));
+        Sanctum::actingAs(User::factory()->create(['role' => Role::Parent]));
         $this->getJson('/api/pharmacy-inventory?student_id='.$this->student->id)->assertForbidden();
     }
 }

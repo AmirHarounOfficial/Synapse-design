@@ -6,8 +6,10 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/// Route guard: `->middleware('role:nurse,physician')`. Passes if the
-/// authenticated user's role is in the allow-list (admin always passes).
+/**
+ * `role:nurse,parent` — allow only the listed roles. There is no role that
+ * passes every check: every action belongs to nurse, parent or bus driver.
+ */
 class EnsureUserRole
 {
     public function handle(Request $request, Closure $next, string ...$roles): Response
@@ -18,9 +20,11 @@ class EnsureUserRole
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        $role = $user->role?->value;
+        if ($user->is_active === false) {
+            return response()->json(['message' => 'This account is not active.'], 403);
+        }
 
-        if ($role !== 'admin' && ! in_array($role, $roles, true)) {
+        if (! in_array($user->role?->value, $roles, true)) {
             return response()->json(['message' => 'This action is unauthorized for your role.'], 403);
         }
 

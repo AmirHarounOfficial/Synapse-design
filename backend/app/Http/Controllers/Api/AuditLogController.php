@@ -12,7 +12,7 @@ class AuditLogController extends Controller
     /// GET /api/audit-logs?action=
     public function index(Request $request)
     {
-        $query = AuditLog::query();
+        $query = AuditLog::query()->where('school_id', $request->user()->school_id)->with('user');
 
         if ($request->filled('action')) {
             $query->where('action', $request->string('action'));

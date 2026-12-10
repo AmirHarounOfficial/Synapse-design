@@ -25,6 +25,15 @@ class UserResource extends JsonResource
             'is_active' => $this->is_active,
             'locale' => $this->locale,
             'school' => new SchoolResource($this->whenLoaded('school')),
+            'children' => $this->whenLoaded('children', fn () => $this->children->map(fn ($s) => [
+                'id' => $s->id,
+                'name' => $s->name,
+                'name_ar' => $s->name_ar,
+                'grade' => $s->grade,
+                'section' => $s->section,
+                'photo_url' => $s->photo_url,
+                'relationship' => $s->pivot->relationship,
+            ])),
         ];
     }
 }

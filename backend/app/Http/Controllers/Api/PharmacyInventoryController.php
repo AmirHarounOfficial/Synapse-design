@@ -17,15 +17,15 @@ class PharmacyInventoryController extends Controller
 {
     private function authorizeStudent(Request $request, int $studentId): void
     {
-        $student = Student::findOrFail($studentId);
-        abort_unless($request->user()->role === Role::Admin ||
-            $student->school_id === $request->user()->school_id, 403);
+        \App\Support\Access::student($request->user(), $studentId);
     }
 
     private function authorizeItem(Request $request, PharmacyInventoryItem $item): void
     {
         if ($item->student_id !== null) {
             $this->authorizeStudent($request, $item->student_id);
+        } else {
+            abort_unless($item->school_id === $request->user()->school_id, 404);
         }
     }
 
@@ -78,7 +78,7 @@ class PharmacyInventoryController extends Controller
             $this->authorizeStudent($request, $request->integer('student_id'));
             $query->where('student_id', $request->integer('student_id'));
         } else {
-            $query->whereNull('student_id');
+            $query->whereNull('student_id')->where('school_id', $request->user()->school_id);
         }
 
         if ($request->filled('search')) {
@@ -148,6 +148,7 @@ class PharmacyInventoryController extends Controller
         }
         $data['status'] = $this->computeStatus($data['stock_quantity'], $data['min_threshold'], $data['expiry_date'] ?? null);
         $data['created_by'] = $user?->id;
+        $data['school_id'] = $user->school_id;
         $data['updated_by'] = $user?->id;
 
         $item = PharmacyInventoryItem::create($data);
@@ -300,6 +301,7 @@ class PharmacyInventoryController extends Controller
         } else {
             $query->whereNull('meta->student_id');
         }
+        $query->whereIn('user_id', \App\Models\User::where('school_id', $request->user()->school_id)->select('id'));
 
         if ($request->filled('item_id')) {
             $query->where('pharmacy_inventory_item_id', $request->integer('item_id'));

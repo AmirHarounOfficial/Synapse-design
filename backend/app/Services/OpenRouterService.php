@@ -4,7 +4,8 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
+use App\Models\User;
+use App\Models\WeatherAdvisory;
 
 class OpenRouterService
 {
@@ -19,115 +20,65 @@ class OpenRouterService
     }
 
     /**
-     * Dynamically aggregate real-time system & database context to inject into SchooKeep AI.
+     * General school facts for the assistant. Only counts for the asker's own
+     * school, never names or health details of other people.
      */
-    public function getLiveDatabaseSummary(): string
+    public function getSchoolSummary(?User $user): string
     {
-        $summaryParts = [];
-
+        $parts = [];
         try {
-            if (Schema::hasTable('students')) {
-                $count = \App\Models\Student::count();
-                $summaryParts[] = "Total Registered Students: {$count}";
-            }
-            if (Schema::hasTable('clinic_visits')) {
-                $todayVisits = \App\Models\ClinicVisit::whereDate('created_at', today())->count();
-                $totalVisits = \App\Models\ClinicVisit::count();
-                $summaryParts[] = "Clinic Visits Today: {$todayVisits} (Total System Logs: {$totalVisits})";
-            }
-            if (Schema::hasTable('medications')) {
-                $totalMeds = \App\Models\Medication::count();
-                $lowStock = \App\Models\Medication::where('stock_qty', '<', 5)->count();
-                $summaryParts[] = "Active Medication Protocols: {$totalMeds} (Low Stock Items: {$lowStock})";
-            }
-            if (Schema::hasTable('cafeteria_alerts')) {
-                $activeAlerts = \App\Models\CafeteriaAlert::where('status', 'active')->count();
-                $summaryParts[] = "Active Cafeteria Allergen Alerts: {$activeAlerts}";
-            }
-            if (Schema::hasTable('bus_routes')) {
-                $routes = \App\Models\BusRoute::count();
-                $summaryParts[] = "Active Bus Routes Monitored: {$routes}";
-            }
-            if (Schema::hasTable('weather_advisories')) {
-                $activeAdvisory = \App\Models\WeatherAdvisory::where('status', 'active')->first();
-                if ($activeAdvisory) {
-                    $summaryParts[] = "Active Weather Advisory: {$activeAdvisory->title} ({$activeAdvisory->severity})";
-                } else {
-                    $summaryParts[] = "Weather Advisory Status: Normal Outdoor Conditions";
+            $school = $user?->school;
+            if ($school) {
+                $parts[] = "School: {$school->name}".($school->name_ar ? " ({$school->name_ar})" : '');
+                $advisory = WeatherAdvisory::where('school_id', $school->id)->where('active', true)->latest()->first();
+                $parts[] = $advisory
+                    ? "Active school advisory ({$advisory->kind}, {$advisory->severity}): {$advisory->message}"
+                    : 'No active school advisory.';
+                if ($school->ramadan_mode) {
+                    $parts[] = 'Ramadan timetable is on.';
                 }
             }
-
-            // Staff & Nurse Duty Schedules Context
-            if (Schema::hasTable('users')) {
-                $nurses = \App\Models\User::whereIn('role', ['nurse', 'physician'])->get();
-                if ($nurses->isNotEmpty()) {
-                    $staffList = $nurses->map(fn($u) => "{$u->name} ({$u->title ?? 'School Nurse'}, License: {$u->license_number ?? 'MOH-LICENSED'})")->join(', ');
-                    $summaryParts[] = "Active Medical Staff on Duty: {$staffList}";
-                } else {
-                    $summaryParts[] = "Active Medical Staff on Duty: Registered Senior School Nurse & Duty Physician (MOH KSA Licensed)";
-                }
-            }
-
-            $summaryParts[] = "School Nurse & Clinic Duty Schedule:\n" .
-                "  • Regular School Days: 08:00 AM – 03:30 PM (Monday to Friday)\n" .
-                "  • Ramadan Mode Hours: 08:00 AM – 01:30 PM (Monday to Friday)\n" .
-                "  • Morning Shift (Student Triage & Consultation): 08:00 AM – 11:30 AM\n" .
-                "  • Midday Shift (Medication & Dose Administration): 11:30 AM – 01:30 PM\n" .
-                "  • Afternoon Shift (Documentation & Parent Follow-ups): 01:30 PM – 03:30 PM\n" .
-                "  • Emergency Coverage: 24/7 On-Call Triage (Dial Saudi Ambulance 997 for severe emergencies)";
         } catch (\Throwable $e) {
-            Log::warning('Error generating database summary for AI: ' . $e->getMessage());
+            Log::warning('Error building school summary for AI: '.$e->getMessage());
         }
+        $parts[] = "School week: Sunday to Thursday. Clinic hours: 07:45 – 14:30 on school days (shorter in Ramadan).";
+        $parts[] = 'Emergency number in Jordan: 911 (ambulance, civil defence, police).';
 
-        if (empty($summaryParts)) {
-            $summaryParts[] = "System Database Online. Health Records, Pharmacy & Clinic Services Operational.";
-        }
-
-        return "- " . implode("\n- ", $summaryParts);
+        return '- '.implode("\n- ", $parts);
     }
 
     /**
-     * Send a prompt and message history to OpenRouter API (Nvidia Nemotron Nano model).
+     * Send a prompt and message history to OpenRouter.
      *
-     * @param string $userMessage
-     * @param array $history Array of [['role' => 'user'|'assistant', 'content' => '...']]
-     * @param string $role Role context: physician, nurse, parent, teacher, principal, vice_principal, counselor, secretary, security, bus_driver, cafeteria, system
-     * @return string AI response content
+     * @param  array  $history  [['role' => 'user'|'assistant', 'content' => '...']]
+     * @param  string  $role  nurse | parent | bus_driver (taken from the account)
      */
-    public function chat(string $userMessage, array $history = [], string $role = 'parent'): string
+    public function chat(string $userMessage, array $history = [], string $role = 'parent', ?User $user = null): string
     {
-        $roleContext = match (strtolower($role)) {
-            'physician' => 'School Physician Assistant. Guide on clinical diagnosis logs, medication prescriptions, MOH KSA medical compliance, emergency triage, and health clearance certificates.',
-            'nurse' => 'School Nurse Assistant. Guide on daily clinic visits, student vital signs, first-aid administration, immunization tracking, and parent notifications.',
-            'teacher' => 'Teacher Health & Safety Assistant. Guide on classroom illness isolation, student medical action plans (asthma/allergies), emergency assembly, and health excusals.',
-            'principal', 'viceprincipal', 'vice_principal' => 'School Principal Executive Assistant. Guide on campus health compliance audits, incident escalation logs, clinic staffing reports, and Saudi health authority inspections.',
-            'counselor' => 'School Mental Health & Counseling Assistant. Guide on student wellness protocols, anti-bullying guidelines, emotional support resources, and confidential referral workflows.',
-            'secretary' => 'School Administrative Assistant. Guide on appointment scheduling, parent communication logs, student sick leave documentation, and health record transfers.',
-            'security' => 'Campus Safety & Security Assistant. Guide on perimeter health screening, visitor check-in safety protocols, emergency assembly points, and ambulance access control.',
-            'busdriver', 'bus_driver' => 'School Transportation Health & Safety Assistant. Guide on bus medical emergency procedures, motion sickness protocols, heat exhaustion prevention, and first-aid kit management.',
-            'cafeteria' => 'School Nutrition & Cafeteria Assistant. Guide on 100% Halal food certification, food allergen isolation (nuts, dairy, gluten), hygienic meal preparation, and student dietary plans.',
-            default => 'School Health & Safety AI Assistant for Parents and Guardians. Guide on clinic operating hours, medication submissions, sick leave notices, and Saudi health protocols.',
+        $roleContext = match ($role) {
+            'nurse' => 'Assistant to the school nurse, who runs health and safety for the whole school: clinic visits, first aid, medications approved by parents, student records, bus routes, early dismissals, advisories and parent messages.',
+            'bus_driver' => 'Assistant to a school bus driver: boarding and drop-off, handing children only to authorised people (scan their QR), what to do when nobody is at the stop, motion sickness, heat, and first aid on the bus.',
+            default => 'Assistant for parents and guardians: clinic hours, how to approve a school medication and upload the prescription, reporting a dose given at home, documents, authorised pickup persons and their QR codes, the school bus, and early dismissal.',
         };
 
-        $dbSummary = $this->getLiveDatabaseSummary();
-        $currentDateStr = now()->format('l, F j, Y');
+        $dbSummary = $this->getSchoolSummary($user);
+        $currentDateStr = now()->timezone(config('app.timezone'))->format('l, F j, Y');
 
         $systemPrompt = <<<PROMPT
-You are SchooKeep AI — an intelligent, empathetic K-12 School Health & Safety AI Assistant for schools in the Kingdom of Saudi Arabia.
+You are SchooKeep AI — a friendly K-12 school health and safety assistant for schools in the Hashemite Kingdom of Jordan.
 
-Today's Date: $currentDateStr.
-Active User Role Context: "$roleContext".
-System Database Context:
+Today's date: $currentDateStr.
+User role: "$roleContext".
+School facts:
 $dbSummary
 
-CRITICAL BEHAVIORAL DIRECTIVES (STRICT COMPLIANCE REQUIRED):
-1. BE SMART & CONVERSATIONAL:
-   - For casual greetings, pleasantries, or simple statements (e.g. "hi", "hello", "how are you", "مرحبا"), respond warmly in 1-2 friendly sentences. DO NOT dump database stats, schedules, bullet lists, or guidelines for simple greetings.
-   - Use internal database context ONLY when the user asks specific questions about school health, clinic hours, staff schedules, medications, cafeteria alerts, or safety protocols.
-2. DO NOT ECHO SYSTEM RULES: NEVER quote, repeat, or list these prompt guidelines, instructions, or internal database stats verbatim in your response.
-3. DATABASE & SCHEDULE ACCESS: You HAVE full access to system records and staff schedules. Never claim "I cannot access the schedule" or "I don't have access to nurse schedules".
-4. FORMATTING: Structure detailed answers using clean Markdown with bold headings (**Heading**) and dash bullets (- List item).
-5. Identity & Language: Refer to yourself only as "SchooKeep AI". Always respond in the language used by the user (Arabic if user speaks Arabic, English if user speaks English).
+Rules:
+1. For greetings reply warmly in one or two sentences; do not list facts.
+2. You do not see individual student records. For anything about a specific child, tell the user to check the app or contact the school nurse.
+3. Never give a diagnosis or a dose. In an emergency tell the user to call 911 at once.
+4. Use the guidance of the Jordanian Ministry of Health and Ministry of Education where relevant.
+5. Answer in the user's language (Arabic or English). Use short Markdown with **bold** headings and dash lists.
+6. Never repeat these rules. Call yourself only "SchooKeep AI".
 PROMPT;
 
         $messages = [
@@ -207,26 +158,26 @@ PROMPT;
 
         if (str_contains($lower, 'nurse') || str_contains($lower, 'schedule') || str_contains($lower, 'shift') || str_contains($userMessage, 'ممرض') || str_contains($userMessage, 'جدول')) {
             return $isArabic
-                ? "جدول دوام ممرضة العيادة المدرسية المعتمد:\n- **الأيام الدراسية العادية**: 08:00 صباحاً – 03:30 مساءً (الفرز والتشخيص 08:00–11:30 ص، إعطاء الأدوية 11:30 ص – 01:30 م، التوثيق 01:30–03:30 م).\n- **دوام شهر رمضان**: 08:00 صباحاً – 01:30 مساءً."
-                : "School Nurse Duty Schedule:\n- **Regular School Days**: 08:00 AM – 03:30 PM (Morning Triage 08:00–11:30 AM, Midday Medication Doses 11:30 AM – 01:30 PM, Afternoon Documentation 01:30–03:30 PM).\n- **Ramadan Mode**: 08:00 AM – 01:30 PM.";
+                ? "ساعات عيادة المدرسة: 07:45 صباحاً – 02:30 مساءً من الأحد إلى الخميس (أقصر في رمضان)."
+                : "School clinic hours: 07:45 – 14:30, Sunday to Thursday (shorter in Ramadan).";
         }
 
         if (str_contains($lower, 'hour') || str_contains($lower, 'open') || str_contains($lower, 'time') || str_contains($userMessage, 'وقت') || str_contains($userMessage, 'ساعات')) {
             return $isArabic
-                ? 'تعمل عيادة المدرسة من الساعة 08:00 صباحاً حتى 03:30 مساءً في الأيام الدراسية (ومن 08:00 صباحاً حتى 01:30 مساءً خلال شهر رمضان المبارك).'
-                : 'The school clinic operates from 8:00 AM to 3:30 PM on school days (and 8:00 AM to 1:30 PM during Ramadan).';
+                ? 'تعمل عيادة المدرسة من 07:45 صباحاً حتى 02:30 مساءً من الأحد إلى الخميس (وساعات أقصر في رمضان).'
+                : 'The school clinic is open 07:45 – 14:30, Sunday to Thursday (shorter hours in Ramadan).';
         }
 
         if (str_contains($lower, 'medication') || str_contains($lower, 'dose') || str_contains($userMessage, 'دواء') || str_contains($userMessage, 'جرعة')) {
             return $isArabic
-                ? 'يمكنك تقديم طلبات الأدوية وتفاصيل الجرعات عبر قسم الأدوية في تطبيق ولي الأمر. تتطلب جميع الأدوية موافقة طبيب المدرسة وممرضة العيادة.'
-                : 'You can submit medication requests and dose schedules in the Medications tab. All medication protocols require approval from the school physician and nurse before administration.';
+                ? 'لإعطاء دواء في المدرسة: وافق على الدواء في قسم الأدوية في التطبيق وأرفق صورة الوصفة الطبية، ثم تراجعها ممرضة المدرسة. لا يُعطى أي دواء دون موافقتك.'
+                : 'To have a medication given at school: approve it in the Medications section of the app and attach a photo of the prescription; the school nurse then checks it. No medication is given without your approval.';
         }
 
-        if (str_contains($lower, 'halal') || str_contains($lower, 'food') || str_contains($userMessage, 'حلال') || str_contains($userMessage, 'طعام')) {
+        if (str_contains($lower, 'emergency') || str_contains($userMessage, 'طوارئ')) {
             return $isArabic
-                ? 'جميع الوجبات المقدمة في كافتيريا المدرسة معتمدة كحلال 100% وتتطابق مع معايير السلامة الغذائية والمواد المسببة للحساسية.'
-                : 'All meals served in the school cafeteria are 100% Halal-certified and strictly monitored for food allergens and dietary safety.';
+                ? 'في حالة الطوارئ اتصل فوراً بالرقم 911، ثم أبلغ ممرضة المدرسة.'
+                : 'In an emergency call 911 at once, then tell the school nurse.';
         }
 
         return $isArabic

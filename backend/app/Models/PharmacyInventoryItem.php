@@ -12,6 +12,7 @@ class PharmacyInventoryItem extends Model
     use HasFactory;
 
     protected $fillable = [
+        'school_id',
         'student_id',
         'name',
         'name_ar',

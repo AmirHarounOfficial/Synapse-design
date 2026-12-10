@@ -6,6 +6,8 @@ use App\Enums\Role;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -51,6 +53,35 @@ class User extends Authenticatable
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
+    }
+
+    /** The children of a parent account. */
+    public function children(): BelongsToMany
+    {
+        return $this->belongsToMany(Student::class, 'student_guardian')
+            ->withPivot(['relationship', 'is_primary', 'can_pickup'])
+            ->withTimestamps();
+    }
+
+    /** The bus routes a driver drives. */
+    public function drivenRoutes(): HasMany
+    {
+        return $this->hasMany(BusRoute::class, 'driver_id');
+    }
+
+    public function isNurse(): bool
+    {
+        return $this->role === Role::Nurse;
+    }
+
+    public function isParent(): bool
+    {
+        return $this->role === Role::Parent;
+    }
+
+    public function isDriver(): bool
+    {
+        return $this->role === Role::BusDriver;
     }
 
     public function hasRole(Role|string $role): bool

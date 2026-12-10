@@ -14,9 +14,14 @@ class BusRouteResource extends JsonResource
             'school_id' => $this->school_id,
             'name' => $this->name,
             'driver_id' => $this->driver_id,
+            'driver_name' => $this->whenLoaded('driver', fn () => $this->driver?->name),
+            'driver_phone' => $this->whenLoaded('driver', fn () => $this->driver?->phone),
             'bus_number' => $this->bus_number,
             'period' => $this->period,
+            // scheduled | in_progress | completed
             'status' => $this->status,
+            'students_count' => $this->whenCounted('students'),
+            'students' => StudentResource::collection($this->whenLoaded('students')),
             'events' => BusBoardingEventResource::collection($this->whenLoaded('events')),
         ];
     }

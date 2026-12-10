@@ -24,7 +24,7 @@ class BiasIncidentResource extends JsonResource
             'description' => $this->description,
             'immediate_action_taken' => $this->immediate_action_taken,
             'witnesses' => $this->witnesses,
-            'counselor_notes' => $this->counselor_notes,
+            'counselor_notes' => $this->when($request->user()?->isNurse(), $this->counselor_notes),
             'resolution_plan' => $this->resolution_plan,
             'resolved_at' => $this->resolved_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),

@@ -22,6 +22,8 @@ class ClinicVisitResource extends JsonResource
             'visited_at' => $this->visited_at?->toIso8601String(),
             'outcome' => $this->outcome,
             'photo_url' => $this->photo_url,
+            'student_name' => $this->whenLoaded('student', fn () => $this->student->name),
+            'student_name_ar' => $this->whenLoaded('student', fn () => $this->student->name_ar),
         ];
     }
 }

@@ -23,6 +23,8 @@ class DocumentResource extends JsonResource
             'reviewed_by' => $this->reviewed_by,
             'reviewed_at' => $this->reviewed_at?->toIso8601String(),
             'notes' => $this->notes,
+            'created_at' => $this->created_at?->toIso8601String(),
+            'student_name' => $this->whenLoaded('student', fn () => $this->student->name),
         ];
     }
 }

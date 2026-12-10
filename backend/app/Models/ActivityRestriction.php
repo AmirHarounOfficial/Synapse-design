@@ -5,27 +5,25 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class CounselorTag extends Model
+class ActivityRestriction extends Model
 {
     protected $fillable = [
-        'student_id', 'counselor_id', 'tags', 'notes', 'context', 'tagged_at',
+        'student_id', 'created_by', 'type', 'reason', 'starts_on', 'ends_on',
+        'active', 'parent_acknowledged_at',
     ];
 
     protected function casts(): array
     {
         return [
-            'tags' => 'array',
-            'tagged_at' => 'datetime',
+            'starts_on' => 'date',
+            'ends_on' => 'date',
+            'active' => 'boolean',
+            'parent_acknowledged_at' => 'datetime',
         ];
     }
 
     public function student(): BelongsTo
     {
         return $this->belongsTo(Student::class);
-    }
-
-    public function counselor(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'counselor_id');
     }
 }

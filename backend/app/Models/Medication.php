@@ -12,6 +12,8 @@ class Medication extends Model
         'student_id', 'name', 'name_ar', 'dosage', 'route', 'instructions',
         'status', 'prescribed_by', 'requires_physician', 'approved_by', 'approved_at',
         'supply_count', 'low_supply_threshold', 'start_date', 'end_date', 'is_halal_sensitive',
+        'created_by', 'parent_authorized_by', 'parent_authorized_at', 'prescription_document_id',
+        'declined_reason', 'suspended_by', 'suspended_at', 'suspended_reason',
     ];
 
     protected function casts(): array
@@ -20,6 +22,8 @@ class Medication extends Model
             'requires_physician' => 'boolean',
             'is_halal_sensitive' => 'boolean',
             'approved_at' => 'datetime',
+            'parent_authorized_at' => 'datetime',
+            'suspended_at' => 'datetime',
             'start_date' => 'date',
             'end_date' => 'date',
         ];
@@ -33,6 +37,26 @@ class Medication extends Model
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function prescription(): BelongsTo
+    {
+        return $this->belongsTo(Document::class, 'prescription_document_id');
+    }
+
+    /** Who must act next: 'parent' (authorise), 'nurse' (check prescription) or null. */
+    public function awaiting(): ?string
+    {
+        if ($this->status !== 'pending') {
+            return null;
+        }
+
+        return $this->parent_authorized_at === null ? 'parent' : 'nurse';
+    }
+
+    public function canBeGiven(): bool
+    {
+        return in_array($this->status, ['approved', 'active'], true) && $this->parent_authorized_at !== null;
     }
 
     public function doses(): HasMany
