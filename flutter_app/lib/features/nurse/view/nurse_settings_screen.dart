@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import '../../../core/auth/session.dart';
+import '../../../core/constants/jo_tokens.dart';
+import '../../../core/di/service_locator.dart';
 import '../../../core/localization/l10n_ext.dart';
+import '../../../core/network/api_error.dart';
+import '../../../core/localization/locale_cubit.dart';
+import '../../../core/router/safe_back.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/validators.dart';
 import '../../../core/widgets/widgets.dart';
-import 'package:schookeep/core/router/safe_back.dart';
+import '../../../data/models/auth_user.dart';
+import '../../auth/data/auth_repository.dart';
+import '../widgets/nurse_ui.dart';
 
-/// Nurse settings screen with full bilingual support (English & Arabic).
+/// Nurse settings: profile (name, phone), language, password, sign out.
 class NurseSettingsScreen extends StatefulWidget {
   const NurseSettingsScreen({super.key});
 
@@ -17,653 +26,216 @@ class NurseSettingsScreen extends StatefulWidget {
 }
 
 class _NurseSettingsScreenState extends State<NurseSettingsScreen> {
-  bool _medicationDue = true;
-  bool _clinicReferrals = true;
-  bool _emergency = true;
-  bool _documents = true;
-  bool _system = false;
+  final _auth = sl<AuthRepository>();
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _phone;
+  bool _saving = false;
 
-  int _autoLockMinutes = 5;
-  bool _requireBiometric = true;
+  @override
+  void initState() {
+    super.initState();
+    final u = Session.user;
+    _name = TextEditingController(text: u?.name ?? '');
+    _phone = TextEditingController(text: u?.phone ?? '');
+  }
 
-  static const String _nameEn = 'Jane Smith';
-  static const String _nameAr = 'جيلان أحمد';
-  static const String _initials = 'JS';
-  static const String _license = 'RN-4521';
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    super.dispose();
+  }
 
-  void _handleSignOut() {
-    showDialog<void>(
+  String _errorText(Object e) => e is AuthException ? e.message : apiErrorMessage(e);
+
+  Future<void> _saveProfile() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _saving = true);
+    try {
+      final phone = _phone.text.trim();
+      await _auth.updateMe(name: _name.text.trim(), phone: phone.isEmpty ? null : Validators.normalizeJordanMobile(phone));
+      if (mounted) nurseSnack(context, context.tr(en: 'Profile saved.', ar: 'تم حفظ الملف الشخصي.'));
+    } catch (e) {
+      if (mounted) nurseSnack(context, _errorText(e), error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _toggleLanguage() async {
+    final locale = context.read<LocaleCubit>();
+    await locale.toggleLanguage();
+    try {
+      await _auth.updateMe(locale: locale.state.languageCode);
+    } catch (_) {
+      // The app language is stored on the device; the server copy is optional.
+    }
+  }
+
+  Future<void> _changePassword() async {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final confirm = TextEditingController();
+    final key = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(context.tr(en: 'Sign out?', ar: 'تسجيل الخروج؟')),
-        content: Text(context.tr(
-          en: 'Are you sure you want to sign out?',
-          ar: 'هل أنت متأكد من رغبتك في تسجيل الخروج؟',
-        )),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(context.tr(en: 'Cancel', ar: 'إلغاء')),
+        title: Text(ctx.tr(en: 'Change password', ar: 'تغيير كلمة المرور')),
+        content: Form(
+          key: key,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: current,
+                obscureText: true,
+                decoration: nurseInput(ctx.tr(en: 'Current password', ar: 'كلمة المرور الحالية')),
+                validator: (v) => (v ?? '').isEmpty ? ctx.tr(en: 'Required', ar: 'مطلوب') : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: next,
+                obscureText: true,
+                decoration: nurseInput(ctx.tr(en: 'New password (8+ characters)', ar: 'كلمة المرور الجديدة (8 أحرف على الأقل)')),
+                validator: (v) => (v ?? '').length < 8 ? ctx.tr(en: 'At least 8 characters', ar: '8 أحرف على الأقل') : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: confirm,
+                obscureText: true,
+                decoration: nurseInput(ctx.tr(en: 'Repeat new password', ar: 'أعيدي كلمة المرور الجديدة')),
+                validator: (v) => v != next.text ? ctx.tr(en: 'Passwords do not match', ar: 'كلمتا المرور غير متطابقتين') : null,
+              ),
+            ],
           ),
-          TextButton(
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(ctx.tr(en: 'Cancel', ar: 'إلغاء'))),
+          FilledButton(
             onPressed: () {
-              Navigator.of(ctx).pop();
-              context.go('/login');
+              if (key.currentState?.validate() ?? false) Navigator.of(ctx).pop(true);
             },
-            child: Text(
-              context.tr(en: 'Sign out', ar: 'تسجيل الخروج'),
-              style: const TextStyle(color: SchooKeepColors.error),
-            ),
+            child: Text(ctx.tr(en: 'Change', ar: 'تغيير')),
           ),
         ],
       ),
     );
+    if (ok == true && mounted) {
+      try {
+        await _auth.changePassword(current.text, next.text);
+        if (mounted) nurseSnack(context, context.tr(en: 'Password changed.', ar: 'تم تغيير كلمة المرور.'));
+      } catch (e) {
+        if (mounted) nurseSnack(context, _errorText(e), error: true);
+      }
+    }
+    current.dispose();
+    next.dispose();
+    confirm.dispose();
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  void _showInfoSheet({required String title, required List<Widget> children}) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetContext) => Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(sheetContext).size.height * 0.8,
-        ),
-        decoration: const BoxDecoration(
-          color: SchooKeepColors.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: SchooKeepColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => Navigator.of(sheetContext).pop(),
-                    child: Text(
-                      context.tr(en: 'Close', ar: 'إغلاق'),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: SchooKeepColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: Color(0xFFF1F5F9)),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
-              ),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _logout() async {
+    final ok = await nurseConfirm(
+      context,
+      title: context.tr(en: 'Sign out?', ar: 'تسجيل الخروج؟'),
+      message: context.tr(en: 'You will need your password to sign in again.', ar: 'ستحتاجين إلى كلمة المرور لتسجيل الدخول مجدداً.'),
+      confirmColor: SchooKeepColors.error,
     );
-  }
-
-  void _showEditProfileSheet() {
-    _showInfoSheet(
-      title: context.tr(en: 'Edit profile', ar: 'تعديل الملف الشخصي'),
-      children: [
-        Text(
-          context.tr(en: 'Name', ar: 'الاسم'),
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SchooKeepColors.textSecondary),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          context.tr(en: _nameEn, ar: _nameAr),
-          style: const TextStyle(fontSize: 14, color: SchooKeepColors.textPrimary),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          context.tr(en: 'License', ar: 'الترخيص'),
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SchooKeepColors.textSecondary),
-        ),
-        const SizedBox(height: 2),
-        const Text('#$_license', style: TextStyle(fontSize: 14, color: SchooKeepColors.textPrimary)),
-        const SizedBox(height: 12),
-        Text(
-          context.tr(en: 'Role', ar: 'المسمى الوظيفي'),
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SchooKeepColors.textSecondary),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          context.tr(en: 'School Nurse', ar: 'ممرض/ة المدرسة'),
-          style: const TextStyle(fontSize: 14, color: SchooKeepColors.textPrimary),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          context.tr(
-            en: 'Profile details are managed by your school administrator. Contact support to request a change.',
-            ar: 'تتم إدارة تفاصيل الملف الشخصي من قبل مسؤول المدرسة. اتصل بالدعم لطلب التغيير.',
-          ),
-          style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary, height: 1.5),
-        ),
-      ],
-    );
-  }
-
-  void _showSessionInfoSheet() {
-    _showInfoSheet(
-      title: context.tr(en: 'Active session info', ar: 'معلومات الجلسة النشطة'),
-      children: [
-        _SessionRow(
-          label: context.tr(en: 'Device', ar: 'الجهاز'),
-          value: 'iPhone 14 · iOS 17.4',
-        ),
-        _SessionRow(
-          label: context.tr(en: 'Location', ar: 'الموقع'),
-          value: context.tr(en: 'Riyadh, Saudi Arabia', ar: 'الرياض، المملكة العربية السعودية'),
-        ),
-        _SessionRow(
-          label: context.tr(en: 'IP address', ar: 'عنوان IP'),
-          value: '94.200.18.42',
-        ),
-        _SessionRow(
-          label: context.tr(en: 'Signed in', ar: 'تاريخ الدخول'),
-          value: context.tr(en: 'Today · 07:42 AM', ar: 'اليوم · 07:42 صباحاً'),
-        ),
-        _SessionRow(
-          label: context.tr(en: 'Auto-lock', ar: 'القفل التلقائي'),
-          value: context.tr(en: 'Enabled', ar: 'مُفعل'),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          context.tr(
-            en: 'This is the only active session for your account.',
-            ar: 'هذه هي الجلسة النشطة الوحيدة لحسابك.',
-          ),
-          style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary, height: 1.5),
-        ),
-      ],
-    );
-  }
-
-  void _showSupportSheet() {
-    _showInfoSheet(
-      title: context.tr(en: 'Contact support', ar: 'الاتصال بالدعم الفني'),
-      children: [
-        Text(
-          context.tr(
-            en: 'SchooKeep Health Support is available Sunday–Thursday, 8:00 AM – 6:00 PM (GST).',
-            ar: 'دعم سكوكيب الصحي متوفر من الأحد إلى الخميس، 8:00 صباحاً - 6:00 مساءً (توقيت الإمارات).',
-          ),
-          style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary, height: 1.5),
-        ),
-        const SizedBox(height: 16),
-        _contactRow(LucideIcons.mail, 'support@schookeep.sa'),
-        const SizedBox(height: 8),
-        _contactRow(LucideIcons.phone, '+971 4 123 4567'),
-      ],
-    );
-  }
-
-  Widget _contactRow(IconData icon, String value) {
-    return InkWell(
-      onTap: () async {
-        await Clipboard.setData(ClipboardData(text: value));
-        if (!mounted) return;
-        _toast(context.tr(en: 'Copied $value', ar: 'تم نسخ $value'));
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: SchooKeepColors.background,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: SchooKeepColors.border),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: SchooKeepColors.textSecondary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                value,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: SchooKeepColors.textPrimary),
-              ),
-            ),
-            const Icon(LucideIcons.copy, size: 16, color: SchooKeepColors.primary),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showPdplSheet() {
-    _showInfoSheet(
-      title: context.tr(en: 'Saudi PDPL Privacy Declaration', ar: 'نظام حماية البيانات الشخصية السعودي'),
-      children: [
-        Text(
-          context.tr(
-            en: 'Governed by Saudi Personal Data Protection Law (PDPL).',
-            ar: 'خاضع لنظام حماية البيانات الشخصية السعودي.',
-          ),
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: SchooKeepColors.textPrimary, height: 1.6),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          context.tr(
-            en: 'SchooKeep processes student health records as protected personal data. Access is restricted to authorized school health staff and is logged for audit purposes.',
-            ar: 'يعالج تطبيق سكوكيب السجلات الصحية للطلاب كبيانات شخصية محمية. يقتصر الوصول على الكادر الصحي المدرسي المخول ويتم تسجيل جميع العمليات لأغراض التدقيق.',
-          ),
-          style: const TextStyle(fontSize: 12, color: Color(0xFF374151), height: 1.6),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          context.tr(
-            en: 'Data is stored within the Kingdom of Saudi Arabia and is not shared with third parties without explicit consent, except where required by law. Unauthorized disclosure or modification of these records violates Federal law and may result in legal action.',
-            ar: 'تخزن البيانات داخل دولة الإمارات العربية المتحدة ولا تتم مشاركتها مع أطراف ثالثة دون موافقة صريحة، باستثناء ما ينص عليه القانون. الإفصاح غير المصرح به أو التعديل على هذه السجلات يخالف القانون الاتحادي ويستوجب الملاحقة القانونية.',
-          ),
-          style: const TextStyle(fontSize: 12, color: Color(0xFF374151), height: 1.6),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          context.tr(
-            en: 'Parents and guardians may request access to, correction of, or deletion of their child’s records by contacting the school administrator.',
-            ar: 'يمكن لأولياء الأمور والأوصياء طلب الوصول إلى سجلات أطفالهم أو تصحيحها أو حذفها عبر التواصل مع إدارة المدرسة.',
-          ),
-          style: const TextStyle(fontSize: 12, color: Color(0xFF374151), height: 1.6),
-        ),
-      ],
-    );
+    if (!ok || !mounted) return;
+    await sl<AuthRepository>().logout();
+    if (mounted) context.go('/login');
   }
 
   @override
   Widget build(BuildContext context) {
     return SchooKeepScaffold(
-      reserveBottomNav: true,
-      appBar: SchooKeepAppBar(
-        title: context.tr(en: 'Settings', ar: 'الإعدادات'),
-        onBack: () => context.safeBack(),
-      ),
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Profile
-            SchooKeepCard(
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 64,
-                        height: 64,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(color: Color(0xFFEFF6FF), shape: BoxShape.circle),
-                        child: const Text(_initials,
-                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500, color: SchooKeepColors.primary)),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              context.tr(en: _nameEn, ar: _nameAr),
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: SchooKeepColors.textPrimary),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${context.tr(en: 'License', ar: 'ترخيص رقم')} #$_license',
-                              style: const TextStyle(fontSize: 13, color: SchooKeepColors.textSecondary),
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFDBEAFE),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                context.tr(en: 'School Nurse', ar: 'ممرض/ة المدرسة'),
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xFF1E40AF)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 44,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: SchooKeepColors.background,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                      onPressed: _showEditProfileSheet,
-                      child: Text(
-                        context.tr(en: 'Edit profile', ar: 'تعديل الملف الشخصي'),
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: SchooKeepColors.primary),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Pharmacy & Operations Shortcuts
-            _sectionTitle(context.tr(en: 'Pharmacy & Operations', ar: 'الصيدلية والعمليات الطبية')),
-            const SizedBox(height: 12),
-            _group([
-              _navRow(
-                LucideIcons.boxes,
-                context.tr(en: 'Medicine Inventory', ar: 'مخزون الأدوية والصيدلية'),
-                context.tr(en: 'Manage stock count & expirations', ar: 'إدارة الكميات وتأريخ الصلاحية'),
-                onTap: () => context.go('/nurse/medications/inventory'),
-              ),
-              _navRow(
-                LucideIcons.calendar,
-                context.tr(en: "Today's Dose Schedule", ar: 'جدول الجرعات اليومي'),
-                context.tr(en: 'View all scheduled medication doses', ar: 'عرض كافة الجرعات المجدولة اليوم'),
-                onTap: () => context.go('/nurse/daily-doses'),
-              ),
-            ]),
-            const SizedBox(height: 24),
-
-            // Notifications
-            _sectionTitle(context.tr(en: 'Notifications', ar: 'الإشعارات')),
-            const SizedBox(height: 12),
-            _group([
-              _toggleRow(
-                LucideIcons.bell,
-                context.tr(en: 'Medication due', ar: 'استحقاق جرعة دواء'),
-                context.tr(en: 'Push, SMS, Email', ar: 'إشعار فوري، رسالة نصية، بريد'),
-                _medicationDue,
-                (v) => setState(() => _medicationDue = v),
-              ),
-              _toggleRow(
-                LucideIcons.bell,
-                context.tr(en: 'Clinic referrals', ar: 'إحالات العيادة الطبية'),
-                context.tr(en: 'Push, SMS', ar: 'إشعار فوري، رسالة نصية'),
-                _clinicReferrals,
-                (v) => setState(() => _clinicReferrals = v),
-              ),
-              _toggleRow(
-                LucideIcons.bell,
-                context.tr(en: 'Emergency', ar: 'بلاغات الطوارئ'),
-                context.tr(en: 'Push, SMS, Email', ar: 'إشعار فوري، رسالة نصية، بريد'),
-                _emergency,
-                (v) => setState(() => _emergency = v),
-              ),
-              _toggleRow(
-                LucideIcons.bell,
-                context.tr(en: 'Documents', ar: 'المستندات والوثائق'),
-                context.tr(en: 'Push', ar: 'إشعار تطبيق فوري'),
-                _documents,
-                (v) => setState(() => _documents = v),
-              ),
-              _toggleRow(
-                LucideIcons.bell,
-                context.tr(en: 'System', ar: 'تحديثات النظام'),
-                context.tr(en: 'App updates & maintenance', ar: 'تحديثات التطبيق والصيانة الدوريّة'),
-                _system,
-                (v) => setState(() => _system = v),
-              ),
-            ]),
-            const SizedBox(height: 24),
-
-            // Session & Security
-            _sectionTitle(context.tr(en: 'Session & Security', ar: 'الجلسة والأمان')),
-            const SizedBox(height: 12),
-            _group([
-              Padding(
-                padding: const EdgeInsets.all(16),
+      roleContext: 'nurse',
+      showAiButton: false,
+      title: context.tr(en: 'Settings', ar: 'الإعدادات'),
+      onBack: () => context.safeBack('/nurse/dashboard'),
+      body: ValueListenableBuilder<AuthUser?>(
+        valueListenable: Session.current,
+        builder: (context, user, _) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SchooKeepCard(
                 child: Row(
                   children: [
-                    const Icon(LucideIcons.lock, size: 20, color: SchooKeepColors.textSecondary),
+                    NurseAvatar(
+                      (user?.name ?? '?').trim().isEmpty ? '?' : user!.name.trim().substring(0, 1),
+                      size: 52,
+                      photoUrl: user?.avatarUrl,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            context.tr(en: 'Auto-lock after', ar: 'القفل التلقائي بعد'),
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: SchooKeepColors.textPrimary),
-                          ),
-                          Text(
-                            context.tr(
-                              en: 'Currently: $_autoLockMinutes minutes',
-                              ar: 'حالياً: $_autoLockMinutes دقائق',
-                            ),
-                            style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary),
-                          ),
+                          Text(nurseName(context, user?.name, user?.nameAr), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                          Text(user?.email ?? '', style: const TextStyle(color: SchooKeepColors.textSecondary)),
+                          if (user?.schoolName != null)
+                            Text(nurseName(context, user!.schoolName, user.schoolNameAr), style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary)),
                         ],
                       ),
                     ),
-                    _stepperButton('-', () => setState(() => _autoLockMinutes = (_autoLockMinutes - 1).clamp(3, 10))),
-                    SizedBox(
-                      width: 24,
-                      child: Text(
-                        '$_autoLockMinutes',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: SchooKeepColors.textPrimary),
-                      ),
-                    ),
-                    _stepperButton('+', () => setState(() => _autoLockMinutes = (_autoLockMinutes + 1).clamp(3, 10))),
                   ],
                 ),
               ),
-              _toggleRow(
-                LucideIcons.shield,
-                context.tr(en: 'Require biometric on return', ar: 'طلب بصمة الوجه/الأصبع عند العودة'),
-                context.tr(en: 'Face ID or Touch ID', ar: 'بصمة الوجه (Face ID) أو الأصبع (Touch ID)'),
-                _requireBiometric,
-                (v) => setState(() => _requireBiometric = v),
-              ),
-              _navRow(
-                LucideIcons.lock,
-                context.tr(en: 'Active session info', ar: 'معلومات الجلسة النشطة'),
-                context.tr(en: 'Device & location details', ar: 'تفاصيل الجهاز والموقع'),
-                onTap: _showSessionInfoSheet,
-              ),
-            ]),
-            const SizedBox(height: 24),
-
-            // My Reports
-            _sectionTitle(context.tr(en: 'My Reports', ar: 'تقاريري')),
-            const SizedBox(height: 12),
-            SchooKeepCard(
-              padding: EdgeInsets.zero,
-              onTap: () => context.go('/nurse/reports/generate'),
-              child: _navRowContent(
-                LucideIcons.fileText,
-                context.tr(en: 'View my generated reports', ar: 'عرض تقاريري المنشأة'),
-                context.tr(en: 'Access report history', ar: 'الوصول إلى سجل التقارير'),
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // About & Help
-            _sectionTitle(context.tr(en: 'About & Help', ar: 'حول والمساعدة')),
-            const SizedBox(height: 12),
-            _group([
-              _navRow(
-                LucideIcons.helpCircle,
-                context.tr(en: 'Contact support', ar: 'الاتصال بالدعم الفني'),
-                null,
-                onTap: _showSupportSheet,
-              ),
-              _navRow(
-                LucideIcons.shield,
-                context.tr(en: 'Saudi PDPL Privacy Declaration', ar: 'نظام حماية البيانات الشخصية السعودي'),
-                context.tr(en: 'Governed by Saudi PDPL', ar: 'خاضع لنظام حماية البيانات السعودي'),
-                onTap: _showPdplSheet,
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    context.tr(en: 'Version 1.0.0 (Build 2026.05.25)', ar: 'الإصدار 1.0.0 (بناء 2026.05.25)'),
-                    style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary),
-                  ),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 24),
-
-            // Sign out
-            SchooKeepCard(
-              padding: EdgeInsets.zero,
-              borderColor: SchooKeepColors.error,
-              onTap: _handleSignOut,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+              NurseSectionTitle(context.tr(en: 'Profile', ar: 'الملف الشخصي')),
+              Form(
+                key: _formKey,
+                child: Column(
                   children: [
-                    const Icon(LucideIcons.logOut, size: 20, color: SchooKeepColors.error),
-                    const SizedBox(width: 8),
-                    Text(
-                      context.tr(en: 'Sign out', ar: 'تسجيل الخروج'),
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: SchooKeepColors.error),
+                    TextFormField(
+                      controller: _name,
+                      decoration: nurseInput(context.tr(en: 'Full name', ar: 'الاسم الكامل')),
+                      validator: (v) => (v ?? '').trim().isEmpty ? context.tr(en: 'Required', ar: 'مطلوب') : null,
                     ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      decoration: nurseInput(context.tr(en: 'Mobile', ar: 'رقم الهاتف المحمول'), hint: JoTokens.phoneHint),
+                      validator: (v) {
+                        final p = (v ?? '').trim();
+                        if (p.isEmpty) return null;
+                        return Validators.isValidJordanMobile(p)
+                            ? null
+                            : context.tr(en: 'Enter a Jordanian mobile, e.g. 079 123 4567', ar: 'أدخلي رقماً أردنياً، مثل 079 123 4567');
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    SchooKeepButton(label: context.tr(en: 'Save profile', ar: 'حفظ الملف الشخصي'), onPressed: _saving ? null : _saveProfile),
                   ],
                 ),
               ),
-            ),
-          ],
+              NurseSectionTitle(context.tr(en: 'App', ar: 'التطبيق')),
+              NurseTile(
+                leading: const Icon(LucideIcons.languages, color: SchooKeepColors.primary),
+                title: context.tr(en: 'Language', ar: 'اللغة'),
+                subtitle: context.tr(en: 'English · tap for العربية', ar: 'العربية · اضغطي للإنجليزية'),
+                onTap: _toggleLanguage,
+              ),
+              NurseTile(
+                leading: const Icon(LucideIcons.bell, color: SchooKeepColors.primary),
+                title: context.tr(en: 'Notifications', ar: 'الإشعارات'),
+                onTap: () => context.push('/nurse/notifications'),
+              ),
+              NurseTile(
+                leading: const Icon(LucideIcons.key, color: SchooKeepColors.primary),
+                title: context.tr(en: 'Change password', ar: 'تغيير كلمة المرور'),
+                onTap: _changePassword,
+              ),
+              NurseTile(
+                leading: const Icon(LucideIcons.logOut, color: SchooKeepColors.error),
+                title: context.tr(en: 'Sign out', ar: 'تسجيل الخروج'),
+                onTap: _logout,
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _sectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 4),
-      child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: SchooKeepColors.textPrimary)),
-    );
-  }
-
-  Widget _group(List<Widget> children) {
-    final items = <Widget>[];
-    for (var i = 0; i < children.length; i++) {
-      if (i > 0) items.add(const Divider(height: 1, color: SchooKeepColors.border));
-      items.add(children[i]);
-    }
-    return SchooKeepCard(padding: EdgeInsets.zero, child: Column(children: items));
-  }
-
-  Widget _toggleRow(IconData icon, String title, String subtitle, bool value, ValueChanged<bool> onChanged) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: SchooKeepColors.textSecondary),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: SchooKeepColors.textPrimary)),
-                Text(subtitle, style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary)),
-              ],
-            ),
-          ),
-          Switch(
-            value: value,
-            activeThumbColor: Colors.white,
-            activeTrackColor: SchooKeepColors.primary,
-            onChanged: onChanged,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _navRow(IconData icon, String title, String? subtitle, {required VoidCallback onTap}) {
-    return InkWell(onTap: onTap, child: _navRowContent(icon, title, subtitle));
-  }
-
-  Widget _navRowContent(IconData icon, String title, String? subtitle) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: SchooKeepColors.textSecondary),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: SchooKeepColors.textPrimary)),
-                if (subtitle != null)
-                  Text(subtitle, style: const TextStyle(fontSize: 11, color: SchooKeepColors.textSecondary)),
-              ],
-            ),
-          ),
-          const RtlIcon(LucideIcons.chevronRight, size: 20, color: SchooKeepColors.textSecondary),
-        ],
-      ),
-    );
-  }
-
-  Widget _stepperButton(String label, VoidCallback onTap) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          width: 32,
-          height: 32,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: SchooKeepColors.background, borderRadius: BorderRadius.circular(8)),
-          child: Text(label, style: const TextStyle(fontSize: 18, color: SchooKeepColors.textSecondary)),
-        ),
-      ),
-    );
-  }
-}
-
-class _SessionRow extends StatelessWidget {
-  const _SessionRow({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SchooKeepColors.textSecondary)),
-          const SizedBox(height: 2),
-          Text(value, style: const TextStyle(fontSize: 14, color: SchooKeepColors.textPrimary)),
-        ],
       ),
     );
   }

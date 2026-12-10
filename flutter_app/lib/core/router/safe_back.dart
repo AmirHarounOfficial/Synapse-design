@@ -25,16 +25,9 @@ String _homeForLocation(String path) {
   const homes = <(String, String)>[
     ('/parent/app', '/parent/app/home'),
     ('/parent/onboarding', '/parent/onboarding/code'),
-    ('/parent', '/parent/dashboard'),
+    ('/parent', '/parent/app/home'),
     ('/nurse', '/nurse/dashboard'),
-    ('/teacher', '/teacher/home'),
-    ('/counselor', '/counselor/home'),
-    ('/secretary', '/secretary/home'),
-    ('/principal', '/principal/home'),
-    ('/physician', '/physician/dashboard'),
-    ('/vice-principal', '/vice-principal/home'),
     ('/bus', '/bus/route'),
-    ('/security', '/security/pickups'),
   ];
   for (final (prefix, home) in homes) {
     if (path == prefix || path.startsWith('$prefix/')) return home;

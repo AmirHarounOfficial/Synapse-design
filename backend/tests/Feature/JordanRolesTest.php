@@ -385,4 +385,27 @@ class JordanRolesTest extends TestCase
             ->assertOk()->json('temporary_password');
         $this->assertTrue(\Illuminate\Support\Facades\Hash::check($temp, $parent->fresh()->password));
     }
+
+    public function test_driver_gets_only_severe_allergies_and_finish_lists_children_on_board(): void
+    {
+        $driver = User::where('email', 'bus@schookeep.jo')->first();
+        $route = BusRoute::where('driver_id', $driver->id)->first();
+        $student = $route->students()->first();
+        $student->allergens()->delete();
+        $student->allergens()->create(['allergen' => 'Sesame', 'severity' => 'life_threatening', 'notes' => 'EpiPen in bag']);
+        $student->allergens()->create(['allergen' => 'Dust', 'severity' => 'mild']);
+
+        $riders = collect($this->actingAs($driver)->getJson("/api/bus-routes/{$route->id}")->assertOk()->json('data.students'));
+        $rider = $riders->firstWhere('id', $student->id);
+        $this->assertSame(['Sesame'], collect($rider['allergens'])->pluck('allergen')->all());
+        $this->assertNull($rider['allergens'][0]['notes']);
+        $this->assertArrayNotHasKey('medical_summary', $rider);
+
+        $this->actingAs($driver)->postJson("/api/bus-routes/{$route->id}/start")->assertOk();
+        $this->actingAs($driver)->postJson("/api/bus-routes/{$route->id}/events", [
+            'student_id' => $student->id, 'type' => 'boarding', 'status' => 'boarded',
+        ])->assertCreated();
+        $this->actingAs($driver)->postJson("/api/bus-routes/{$route->id}/finish")
+            ->assertOk()->assertJsonPath('still_on_board', [$student->name]);
+    }
 }

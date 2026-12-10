@@ -5,8 +5,7 @@ import '../../../data/models/app_notification.dart';
 import '../../../data/repositories/notification_repository.dart';
 
 /// Loads the authenticated user's notifications (`GET /notifications`) and
-/// handles the mark-read action. Shared by the nurse and teacher notification
-/// screens.
+/// handles the mark-read actions for the nurse notification screen.
 class NotificationsCubit extends Cubit<DataState<List<AppNotification>>> {
   NotificationsCubit(this._repo) : super(const DataLoading()) {
     load();
@@ -39,13 +38,15 @@ class NotificationsCubit extends Cubit<DataState<List<AppNotification>>> {
     }
   }
 
-  /// Marks every unread notification read.
-  Future<void> markAllRead() async {
-    final current = state;
-    if (current is! DataLoaded<List<AppNotification>>) return;
-    final unread = current.data.where((n) => n.isUnread).toList();
-    for (final n in unread) {
-      await markRead(n.id);
+  /// Marks every notification read (`POST /notifications/read-all`).
+  /// Returns null on success or the server message.
+  Future<String?> markAllRead() async {
+    try {
+      await _repo.markAllRead();
+      await load();
+      return null;
+    } catch (e) {
+      return NotificationRepository.messageFor(e);
     }
   }
 }

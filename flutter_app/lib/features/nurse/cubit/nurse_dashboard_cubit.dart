@@ -1,127 +1,111 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/data_state.dart';
-import '../../../data/models/clinic_visit.dart';
-import '../../../data/models/dose_administration.dart';
-import '../../../data/models/medication.dart';
-import '../../../data/models/student.dart';
-import '../../../data/repositories/clinic_repository.dart';
-import '../../../data/repositories/document_repository.dart';
+import '../../../data/models/weather_advisory.dart';
+import '../../../data/repositories/analytics_repository.dart';
+import '../../../data/repositories/bias_incident_repository.dart';
+import '../../../data/repositories/care_repository.dart';
 import '../../../data/repositories/medication_repository.dart';
-import '../../../data/repositories/student_repository.dart';
+import '../../../data/repositories/notification_repository.dart';
+import '../../../data/repositories/system_repository.dart';
+import '../widgets/nurse_ui.dart';
+import 'daily_dose_cubit.dart';
 
-/// One upcoming-dose row: the administration joined to its medication and the
-/// student it belongs to (names resolved from the student directory).
-class UpcomingDose {
-  const UpcomingDose({required this.administration, this.medication, this.student});
-
-  final DoseAdministration administration;
-  final Medication? medication;
-  final Student? student;
-
-  String get studentName => student?.name ?? 'Student #${administration.studentId}';
-  String get initials => student?.initials ?? '?';
-  String get medicationLabel =>
-      medication?.displayName ?? 'Medication #${administration.medicationId}';
-
-  /// Pending administrations are surfaced as "urgent" on the dashboard.
-  bool get isUrgent => administration.status == 'pending';
-}
-
-/// One recent-visit row joined to its student for display.
-class RecentVisit {
-  const RecentVisit({required this.visit, this.student});
-
-  final ClinicVisit visit;
-  final Student? student;
-
-  String get studentName => student?.name ?? 'Student #${visit.studentId}';
-}
-
-/// Aggregated view-model for the nurse dashboard.
+/// Counts for the nurse Home screen. A null count means that source could
+/// not be loaded (the tile then shows "—" instead of failing the screen).
 class NurseDashboardData {
   const NurseDashboardData({
-    required this.medicationCount,
-    required this.pendingMedicationCount,
-    required this.visitsTodayCount,
-    required this.pendingDocumentCount,
-    required this.pendingPhysicianApprovals,
-    required this.upcomingDoses,
-    required this.recentVisits,
+    required this.awaitingNurse,
+    required this.awaitingParent,
+    required this.dosesDue,
+    required this.dosesLeftToday,
+    required this.homeDosesToAcknowledge,
+    required this.openEarlyDismissals,
+    required this.clinicVisitsToday,
+    required this.openConcerns,
+    required this.lowSupply,
+    required this.pendingDocuments,
+    required this.openConsents,
+    required this.unreadNotifications,
+    this.advisory,
   });
 
-  final int medicationCount;
-  final int pendingMedicationCount;
-  final int visitsTodayCount;
-  final int pendingDocumentCount;
-  final int pendingPhysicianApprovals;
-  final List<UpcomingDose> upcomingDoses;
-  final List<RecentVisit> recentVisits;
+  final int awaitingNurse;
+  final int awaitingParent;
+
+  /// Scheduled doses whose time has passed and that are not logged yet.
+  final int dosesDue;
+  final int dosesLeftToday;
+  final int? homeDosesToAcknowledge;
+  final int? openEarlyDismissals;
+  final int? clinicVisitsToday;
+  final int? openConcerns;
+  final int lowSupply;
+  final int? pendingDocuments;
+  final int? openConsents;
+  final int? unreadNotifications;
+  final WeatherAdvisory? advisory;
 }
 
-/// Loads and aggregates the nurse dashboard from the medications, dose, clinic
-/// and document list endpoints. Counts are derived from the list responses.
 class NurseDashboardCubit extends Cubit<DataState<NurseDashboardData>> {
-  NurseDashboardCubit(this._meds, this._clinic, this._documents, this._students)
+  NurseDashboardCubit(this._meds, this._care, this._analytics, this._concerns, this._system, this._notifications)
       : super(const DataLoading()) {
     load();
   }
 
   final MedicationRepository _meds;
-  final ClinicRepository _clinic;
-  final DocumentRepository _documents;
-  final StudentRepository _students;
+  final CareRepository _care;
+  final AnalyticsRepository _analytics;
+  final BiasIncidentRepository _concerns;
+  final SystemRepository _system;
+  final NotificationRepository _notifications;
 
-  static String _today() {
-    final now = DateTime.now();
-    return '${now.year.toString().padLeft(4, '0')}-'
-        '${now.month.toString().padLeft(2, '0')}-'
-        '${now.day.toString().padLeft(2, '0')}';
+  static Future<T?> _optional<T>(Future<T> f) async {
+    try {
+      return await f;
+    } catch (_) {
+      return null;
+    }
   }
+
+  static int? _int(Map<String, dynamic>? m, String key) => (m?[key] as num?)?.toInt();
 
   Future<void> load() async {
     emit(const DataLoading());
     try {
-      final today = _today();
-      final medsPage = await _meds.list();
-      final dosesPage = await _meds.doseAdministrations(date: today);
-      final visitsPage = await _clinic.listVisits(date: today);
-      final pendingDocsPage = await _documents.list(status: 'pending');
-      final studentsPage = await _students.list();
+      final today = nurseToday();
+      // Medications and today's doses are required; the rest is best effort.
+      final meds = (await _meds.list()).items;
+      final logged = (await _meds.doseAdministrations(date: today)).items;
+      final overviewF = _optional(_analytics.overview());
+      final homeF = _optional(_care.homeDoseReports(date: today, acknowledged: false));
+      final dismissalsF = _optional(_care.earlyDismissals(date: today));
+      final concernsF = _optional(_concerns.list());
+      final advisoryF = _optional(_system.activeAdvisory());
+      final unreadF = _optional(_notifications.unreadCount());
+      final overview = await overviewF;
+      final home = await homeF;
+      final dismissals = await dismissalsF;
+      final concerns = await concernsF;
 
-      final medsById = {for (final m in medsPage.items) m.id: m};
-      final studentsById = {for (final s in studentsPage.items) s.id: s};
-
-      final pendingMeds = medsPage.items.where((m) => m.isPending).toList();
-      // Physician approvals: medications that still need a physician sign-off.
-      final pendingPhysician = medsPage.items
-          .where((m) => m.awaitsNurse)
-          .length;
-
-      // Upcoming doses = today's administrations not yet given (newest first).
-      final upcoming = dosesPage.items
-          .where((d) => d.status != 'given')
-          .map((d) => UpcomingDose(
-                administration: d,
-                medication: medsById[d.medicationId],
-                student: studentsById[d.studentId],
-              ))
-          .toList();
-
-      final recent = visitsPage.items
-          .take(2)
-          .map((v) => RecentVisit(visit: v, student: studentsById[v.studentId]))
-          .toList();
+      final plan = todaysDosePlan(meds, logged);
+      final now = DateTime.now();
+      final open = plan.scheduled.where((s) => s.logged == null).toList();
 
       emit(DataLoaded(NurseDashboardData(
-        medicationCount: medsPage.items.length,
-        pendingMedicationCount: pendingMeds.length,
-        visitsTodayCount: visitsPage.items.length,
-        // Documents from parents still awaiting nurse review.
-        pendingDocumentCount: pendingDocsPage.total,
-        pendingPhysicianApprovals: pendingPhysician,
-        upcomingDoses: upcoming,
-        recentVisits: recent,
+        awaitingNurse: meds.where((m) => m.awaitsNurse).length,
+        awaitingParent: meds.where((m) => m.awaitsParent).length,
+        dosesDue: open.where((s) => s.scheduledAt?.isBefore(now) ?? false).length,
+        dosesLeftToday: open.length,
+        homeDosesToAcknowledge: home?.items.length,
+        openEarlyDismissals: dismissals?.items.where((d) => d.isOpen).length,
+        clinicVisitsToday: _int(overview, 'clinic_visits_today'),
+        openConcerns: concerns?.where((c) => c.status != 'resolved').length,
+        lowSupply: meds.where((m) => m.isLowSupply && !m.isDeclined).length,
+        pendingDocuments: _int(overview, 'pending_documents'),
+        openConsents: _int(overview, 'open_emergency_consents'),
+        unreadNotifications: await unreadF,
+        advisory: await advisoryF,
       )));
     } catch (e) {
       emit(DataError(MedicationRepository.messageFor(e)));

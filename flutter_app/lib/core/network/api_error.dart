@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import '../localization/app_language.dart';
+
 /// Turns a failed API call into a short message for the screen.
 ///
 /// The server's own `message` (for example "The parent has not approved this
@@ -9,7 +11,7 @@ String apiErrorMessage(Object e) {
     if (e.type == DioExceptionType.connectionError ||
         e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout) {
-      return 'Cannot reach the server. Check the connection and try again.';
+      return AppLanguage.pick(en: 'Cannot reach the server. Check the connection and try again.', ar: 'تعذّر الوصول إلى الخادم. تحقّق من الاتصال وحاول مرة أخرى.');
     }
     final code = e.response?.statusCode;
     final data = e.response?.data;
@@ -23,12 +25,12 @@ String apiErrorMessage(Object e) {
     if (data is Map && data['message'] is String && (data['message'] as String).isNotEmpty && code != 500) {
       return data['message'] as String;
     }
-    if (code == 401) return 'Your session expired. Please sign in again.';
-    if (code == 403) return 'You don\'t have access to this.';
-    if (code == 404) return 'This could not be found.';
-    if (code == 409) return 'This was already handled.';
+    if (code == 401) return AppLanguage.pick(en: 'Your session expired. Please sign in again.', ar: 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.');
+    if (code == 403) return AppLanguage.pick(en: 'You don\'t have access to this.', ar: 'ليست لديك صلاحية للوصول إلى هذا.');
+    if (code == 404) return AppLanguage.pick(en: 'This could not be found.', ar: 'لم يتم العثور على هذا.');
+    if (code == 409) return AppLanguage.pick(en: 'This was already handled.', ar: 'تمت معالجة هذا مسبقاً.');
   }
-  return 'Something went wrong. Please try again.';
+  return AppLanguage.pick(en: 'Something went wrong. Please try again.', ar: 'حدث خطأ ما. يرجى المحاولة مرة أخرى.');
 }
 
 /// The `data` object of a single-resource response.

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language.dart';
+
 /// App locale state. Mirrors `src/context/LanguageContext.tsx`:
 /// `language` ('ar' | 'en'), `isRTL`, `toggleLanguage` with a simulated
 /// device-reboot overlay, persisted to storage (was `localStorage`).
@@ -26,7 +28,15 @@ class LocaleState extends Equatable {
 
 class LocaleCubit extends Cubit<LocaleState> {
   LocaleCubit(this._prefs)
-      : super(LocaleState(languageCode: _prefs.getString(_key) ?? _prefs.getString('synapse_lang') ?? 'en'));
+      : super(LocaleState(languageCode: _prefs.getString(_key) ?? _prefs.getString('synapse_lang') ?? 'en')) {
+    AppLanguage.code = state.languageCode;
+  }
+
+  @override
+  void onChange(Change<LocaleState> change) {
+    super.onChange(change);
+    AppLanguage.code = change.nextState.languageCode;
+  }
 
   static const String _key = 'schookeep_lang';
   final SharedPreferences _prefs;

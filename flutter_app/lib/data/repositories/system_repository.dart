@@ -58,8 +58,8 @@ class SystemRepository {
   // ── Audit logs ────────────────────────────────────────────────────────────
 
   /// GET /audit-logs?action=  (paginated, newest first)
-  Future<Paginated<AuditLog>> auditLogs({String? action}) async {
-    final res = await _api.dio.get('/audit-logs', queryParameters: {if (action != null && action.isNotEmpty && action != 'all') 'action': action});
+  Future<Paginated<AuditLog>> auditLogs({String? action, int page = 1}) async {
+    final res = await _api.dio.get('/audit-logs', queryParameters: {'page': page, if (action != null && action.isNotEmpty && action != 'all') 'action': action});
     return Paginated.fromJson(res.data as Map<String, dynamic>, AuditLog.fromJson);
   }
 

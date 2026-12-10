@@ -6,494 +6,286 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../../core/di/service_locator.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/network/data_state.dart';
+import '../../../core/router/safe_back.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../../data/models/home_dose_report.dart';
+import '../../../data/models/medication.dart';
+import '../../../data/repositories/care_repository.dart';
 import '../../../data/repositories/medication_repository.dart';
+import '../../../data/repositories/student_repository.dart';
 import '../cubit/daily_dose_cubit.dart';
-import 'package:schookeep/core/router/safe_back.dart';
+import '../widgets/nurse_ui.dart';
 
+/// Today's doses. Only approved medications appear; doses the parent gave at
+/// home today are shown next to the schedule and must be acknowledged.
 class DailyDoseViewScreen extends StatelessWidget {
   const DailyDoseViewScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => DailyDoseCubit(sl<MedicationRepository>()),
-      child: const _DailyDoseView(),
-    );
-  }
+  Widget build(BuildContext context) => BlocProvider(
+        create: (_) => DailyDoseCubit(sl<MedicationRepository>(), sl<CareRepository>(), sl<StudentRepository>()),
+        child: const _View(),
+      );
 }
 
-class _DailyDoseView extends StatelessWidget {
-  const _DailyDoseView();
-
-  String _formatTime(String? iso) {
-    if (iso == null || iso.isEmpty) return '—';
-    final dt = DateTime.tryParse(iso);
-    if (dt == null) return iso;
-    final local = dt.toLocal();
-    final hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
-    final period = local.hour < 12 ? 'AM' : 'PM';
-    final mm = local.minute.toString().padLeft(2, '0');
-    return '$hour12:$mm $period';
-  }
-
-  Widget _statusIcon(String? status) {
-    switch (status) {
-      case 'given':
-        return _circleIcon(
-          SchooKeepColors.accent,
-          LucideIcons.check,
-          Colors.white,
-          16,
-        );
-      case 'pending':
-        return _circleIcon(
-          SchooKeepColors.warning,
-          LucideIcons.clock,
-          Colors.white,
-          14,
-        );
-      case 'missed':
-      case 'refused':
-        return _circleIcon(
-          SchooKeepColors.error,
-          LucideIcons.x,
-          Colors.white,
-          16,
-        );
-      case 'conflict':
-        return _circleIcon(
-          SchooKeepColors.warning,
-          LucideIcons.alertTriangle,
-          Colors.white,
-          14,
-        );
-      default:
-        return _circleIcon(
-          SchooKeepColors.border,
-          LucideIcons.clock,
-          SchooKeepColors.textSecondary,
-          14,
-        );
-    }
-  }
-
-  Widget _circleIcon(Color bg, IconData icon, Color fg, double iconSize) {
-    return Container(
-      width: 24,
-      height: 24,
-      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-      child: Icon(icon, size: iconSize, color: fg),
-    );
-  }
+class _View extends StatefulWidget {
+  const _View();
 
   @override
-  Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final todayStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  State<_View> createState() => _ViewState();
+}
 
-    return SchooKeepScaffold(
-      reserveBottomNav: true,
-      appBar: SchooKeepAppBar(
-        title: context.tr(en: "Today's Doses", ar: 'جرعات اليوم المستحقة'),
-        centerTitle: true,
-        onBack: () => context.safeBack(),
-        actions: [
-          Center(
-            child: Text(
-              todayStr,
-              style: const TextStyle(
-                fontSize: 13,
-                color: SchooKeepColors.textSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: BlocBuilder<DailyDoseCubit, DataState<List<DailyDoseEntry>>>(
-        builder: (context, state) {
-          return switch (state) {
-            DataLoading() => const Center(child: CircularProgressIndicator()),
-            DataError(:final message) => _errorView(context, message),
-            DataLoaded(:final data) => _content(context, data),
-          };
-        },
-      ),
-    );
+class _ViewState extends State<_View> {
+  bool _busy = false;
+
+  Future<void> _run(Future<String?> Function() action, String success) async {
+    setState(() => _busy = true);
+    final error = await action();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    nurseSnack(context, error ?? success, error: error != null);
   }
 
-  Widget _errorView(BuildContext context, String message) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+  String _student(DailyDoseData d, int id) {
+    final s = d.students[id];
+    return s == null ? '#$id' : nurseName(context, s.name, s.nameAr);
+  }
+
+  Future<void> _give(DailyDoseData data, Medication m, DateTime? scheduledAt) async {
+    final cubit = context.read<DailyDoseCubit>();
+    final home = data.homeDosesFor(m);
+    if (home.isNotEmpty) {
+      final r = home.first;
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(LucideIcons.alertTriangle, color: SchooKeepColors.error, size: 36),
+          title: Text(ctx.tr(en: 'Already given at home', ar: 'أُعطيت في المنزل')),
+          content: Text(ctx.tr(
+            en: 'The parent reported giving ${r.medicationName}${r.dosage == null ? '' : ' (${r.dosage})'} at ${nurseTime(r.givenAt)} today. '
+                'Giving it again may be a double dose.',
+            ar: 'أبلغ ولي الأمر أنه أعطى ${r.medicationName}${r.dosage == null ? '' : ' (${r.dosage})'} الساعة ${nurseTime(r.givenAt)} اليوم. '
+                'إعطاؤه مرة أخرى قد يكون جرعة مضاعفة.',
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(ctx.tr(en: 'Cancel', ar: 'إلغاء'))),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop('conflict'),
+              child: Text(ctx.tr(en: 'Do not give', ar: 'عدم الإعطاء')),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: SchooKeepColors.error),
+              onPressed: () => Navigator.of(ctx).pop('given'),
+              child: Text(ctx.tr(en: 'Give anyway', ar: 'إعطاء رغم ذلك')),
+            ),
+          ],
+        ),
+      );
+      if (choice == null || !mounted) return;
+      if (choice == 'conflict') {
+        await _run(
+          () => cubit.logDose(m, 'conflict', scheduledFor: scheduledAt, notes: 'Given at home by the parent at ${nurseTime(r.givenAt)}.'),
+          context.tr(en: 'Recorded as not given. The parent is told.', ar: 'سُجلت كجرعة لم تُعطَ. تم إبلاغ ولي الأمر.'),
+        );
+        return;
+      }
+    } else {
+      final ok = await nurseConfirm(
+        context,
+        title: context.tr(en: 'Give dose?', ar: 'إعطاء الجرعة؟'),
+        message: '${_student(data, m.studentId)} · ${nurseName(context, m.name, m.nameAr)} ${m.dosage ?? ''}',
+        confirmLabel: context.tr(en: 'Given', ar: 'تم الإعطاء'),
+      );
+      if (!ok || !mounted) return;
+    }
+    await _run(() => cubit.logDose(m, 'given', scheduledFor: scheduledAt),
+        context.tr(en: 'Dose recorded. The parent is told.', ar: 'تم تسجيل الجرعة وإبلاغ ولي الأمر.'));
+  }
+
+  Future<void> _notGiven(Medication m, DateTime? scheduledAt) async {
+    final cubit = context.read<DailyDoseCubit>();
+    final status = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              LucideIcons.wifiOff,
-              size: 36,
-              color: SchooKeepColors.textSecondary,
+            ListTile(
+              leading: const Icon(LucideIcons.userX),
+              title: Text(ctx.tr(en: 'Student refused', ar: 'رفض الطالب')),
+              onTap: () => Navigator.of(ctx).pop('refused'),
             ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: SchooKeepColors.textSecondary),
-            ),
-            const SizedBox(height: 16),
-            SchooKeepButton(
-              label: context.tr(en: 'Retry', ar: 'إعادة المحاولة'),
-              fullWidth: false,
-              onPressed: () => context.read<DailyDoseCubit>().load(),
+            ListTile(
+              leading: const Icon(LucideIcons.clock),
+              title: Text(ctx.tr(en: 'Missed (student did not come)', ar: 'فائتة (لم يحضر الطالب)')),
+              onTap: () => Navigator.of(ctx).pop('missed'),
             ),
           ],
         ),
       ),
     );
+    if (status == null || !mounted) return;
+    await _run(() => cubit.logDose(m, status, scheduledFor: scheduledAt),
+        context.tr(en: 'Recorded. The parent is told.', ar: 'تم التسجيل وإبلاغ ولي الأمر.'));
   }
 
-  Widget _content(BuildContext context, List<DailyDoseEntry> doses) {
-    if (doses.isEmpty) {
-      return Center(
-        child: Text(
-          context.tr(en: 'No doses scheduled today', ar: 'لا توجد جرعات دوائية مسجلة اليوم'),
-          style: const TextStyle(color: SchooKeepColors.textSecondary),
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<DailyDoseCubit>();
+    return SchooKeepScaffold(
+      roleContext: 'nurse',
+      title: context.tr(en: "Today's doses", ar: 'جرعات اليوم'),
+      onBack: () => context.safeBack('/nurse/medications'),
+      body: BlocBuilder<DailyDoseCubit, DataState<DailyDoseData>>(
+        builder: (context, state) => NurseAsync<DailyDoseData>(
+          state: state,
+          onRetry: cubit.load,
+          builder: (d) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                NurseBanner(
+                  text: context.tr(
+                    en: 'Only medications approved by the parent and by you are listed. The parent is told about every dose.',
+                    ar: 'تظهر هنا فقط الأدوية التي وافق عليها ولي الأمر ووافقتِ عليها. يُبلَّغ ولي الأمر بكل جرعة.',
+                  ),
+                ),
+                NurseSectionTitle(context.tr(en: 'Given at home today', ar: 'أُعطيت في المنزل اليوم'), count: d.homeReports.length),
+                if (d.homeReports.isEmpty)
+                  NurseEmpty(message: context.tr(en: 'No home doses reported today.', ar: 'لم يُبلَّغ عن جرعات منزلية اليوم.')),
+                for (final r in d.homeReports) _homeTile(context, d, r),
+                NurseSectionTitle(context.tr(en: 'Schedule', ar: 'الجدول'), count: d.scheduled.length),
+                if (d.scheduled.isEmpty)
+                  NurseEmpty(message: context.tr(en: 'No doses scheduled today.', ar: 'لا جرعات مجدولة اليوم.'), icon: LucideIcons.clock),
+                for (final s in d.scheduled) _scheduledTile(context, d, s),
+                if (d.asNeeded.isNotEmpty) ...[
+                  NurseSectionTitle(context.tr(en: 'When needed', ar: 'عند الحاجة'), count: d.asNeeded.length),
+                  for (final m in d.asNeeded) _asNeededTile(context, d, m),
+                ],
+              ],
+            ),
+          ),
         ),
-      );
-    }
-    final total = doses.length;
-    final given = doses.where((d) => d.administration.status == 'given').length;
-    final pending = doses
-        .where((d) => d.administration.status == 'pending')
-        .length;
-    final missed = doses
-        .where(
-          (d) =>
-              d.administration.status == 'missed' ||
-              d.administration.status == 'refused',
-        )
-        .length;
+      ),
+    );
+  }
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+  Widget _homeTile(BuildContext context, DailyDoseData d, HomeDoseReport r) => NurseTile(
+        accent: r.isAcknowledged ? null : SchooKeepColors.warning,
+        leading: const Icon(LucideIcons.home, color: SchooKeepColors.warning),
+        title: '${_student(d, r.studentId)} · ${r.medicationName}${r.dosage == null ? '' : ' ${r.dosage}'}',
+        subtitle: [
+          context.tr(en: 'Given at ${nurseTime(r.givenAt)}', ar: 'أُعطيت الساعة ${nurseTime(r.givenAt)}'),
+          if ((r.notes ?? '').isNotEmpty) r.notes!,
+          if (r.isAcknowledged) context.tr(en: 'Acknowledged', ar: 'تم الاطلاع'),
+        ].join(' · '),
+        trailing: r.isAcknowledged
+            ? const Icon(LucideIcons.checkCircle, color: SchooKeepColors.accent)
+            : TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => _run(() => context.read<DailyDoseCubit>().acknowledge(r),
+                        context.tr(en: 'Acknowledged.', ar: 'تم الاطلاع.')),
+                child: Text(context.tr(en: 'Acknowledge', ar: 'اطلعت')),
+              ),
+      );
+
+  Widget _scheduledTile(BuildContext context, DailyDoseData d, ScheduledDose s) {
+    final m = s.medication;
+    final logged = s.logged;
+    final home = d.homeDosesFor(m);
+    final due = s.scheduledAt != null && s.scheduledAt!.isBefore(DateTime.now());
+    return SchooKeepCard(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      borderColor: home.isNotEmpty && logged == null ? SchooKeepColors.error.withValues(alpha: 0.5) : SchooKeepColors.border,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Text(s.time ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: SchooKeepColors.primary)),
+              const SizedBox(width: 12),
               Expanded(
-                child: _statColumn(
-                  '$total',
-                  context.tr(en: 'Total', ar: 'الإجمالي'),
-                  SchooKeepColors.textPrimary,
-                ),
-              ),
-              Expanded(
-                child: _statColumn(
-                  '$given',
-                  context.tr(en: 'Given', ar: 'المعطاة'),
-                  SchooKeepColors.accent,
-                  icon: LucideIcons.check,
-                ),
-              ),
-              Expanded(
-                child: _statColumn(
-                  '$pending',
-                  context.tr(en: 'Pending', ar: 'المتبقية'),
-                  SchooKeepColors.warning,
-                ),
-              ),
-              Expanded(
-                child: _statColumn('$missed', context.tr(en: 'Missed', ar: 'الفائتة'), SchooKeepColors.error),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: total == 0 ? 0 : given / total,
-              minHeight: 6,
-              backgroundColor: SchooKeepColors.border,
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                SchooKeepColors.accent,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          for (var i = 0; i < doses.length; i++)
-            _timelineRow(context, doses, i),
-        ],
-      ),
-    );
-  }
-
-  Widget _statColumn(
-    String value,
-    String label,
-    Color valueColor, {
-    IconData? icon,
-  }) {
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                color: valueColor,
-              ),
-            ),
-            if (icon != null) ...[
-              const SizedBox(width: 4),
-              Icon(icon, size: 14, color: valueColor),
-            ],
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13,
-            color: SchooKeepColors.textSecondary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _timelineRow(
-    BuildContext context,
-    List<DailyDoseEntry> doses,
-    int index,
-  ) {
-    final entry = doses[index];
-    final dose = entry.administration;
-    final status = dose.status;
-    final isMissed = status == 'missed' || status == 'refused';
-    final isConflict = status == 'conflict';
-    final timeLabel = _formatTime(dose.scheduledFor ?? dose.administeredAt);
-
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 60,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(
-                timeLabel,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: SchooKeepColors.textSecondary,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: _statusIcon(status),
-              ),
-              if (index < doses.length - 1)
-                const Expanded(
-                  child: SizedBox(
-                    width: 1,
-                    child: ColoredBox(color: SchooKeepColors.border),
+                child: InkWell(
+                  onTap: () => context.push('/nurse/medications/${m.id}'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_student(d, m.studentId), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text('${nurseName(context, m.name, m.nameAr)} ${m.dosage ?? ''}',
+                          style: const TextStyle(fontSize: 13, color: SchooKeepColors.textSecondary)),
+                    ],
                   ),
                 ),
+              ),
+              if (logged != null)
+                NurseChip(_status(context, logged.status), color: logged.status == 'given' ? SchooKeepColors.accent : SchooKeepColors.warning)
+              else if (due)
+                NurseChip(context.tr(en: 'Due', ar: 'مستحقة'), color: SchooKeepColors.error),
             ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 16),
-              child: _timelineCardBody(
-                isMissed: isMissed,
-                isConflict: isConflict,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (isMissed) ...[
-                      SchooKeepBadge(
-                        label: context.tr(en: 'Missed', ar: 'جرعة فائتة'),
-                        background: const Color(0xFFFEE2E2),
-                        foreground: SchooKeepColors.error,
-                        fontSize: 11,
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (isConflict) ...[
-                      SchooKeepBadge(
-                        label: context.tr(en: 'Dose Conflict', ar: 'تعارض في الجرعة'),
-                        background: SchooKeepColors.amberChipBg,
-                        foreground: SchooKeepColors.amberText,
-                        fontSize: 11,
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    Text(
-                      '${context.tr(en: 'Student', ar: 'الطالب')} #${dose.studentId}',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: SchooKeepColors.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      entry.medicationName,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: SchooKeepColors.textSecondary,
-                      ),
-                    ),
-                    if (status == 'given') ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(
-                            LucideIcons.lock,
-                            size: 12,
-                            color: SchooKeepColors.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              context.tr(
-                                en: 'Administered at ${_formatTime(dose.administeredAt)}',
-                                ar: 'تمت المعالجة في تمام الساعة ${_formatTime(dose.administeredAt)}',
-                              ),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: SchooKeepColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    if (status == 'pending') ...[
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 44,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: SchooKeepColors.accent,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                          onPressed: () => context.go(
-                            '/nurse/medications/dose-confirmation',
-                          ),
-                          child: Text(
-                            context.tr(en: 'Give now', ar: 'إعطاء الجرعة الآن'),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (isMissed) ...[
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 44,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: SchooKeepColors.error,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                          onPressed: () => context.go(
-                            '/nurse/medications/dose-confirmation',
-                          ),
-                          child: Text(
-                            context.tr(en: 'Overdue — log reason', ar: 'متأخرة — توثيق السبب'),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (isConflict) ...[
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 44,
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: SchooKeepColors.warning,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                          onPressed: () => context.go(
-                            '/nurse/medications/dose-conflict'
-                            '?medication_id=${dose.medicationId}'
-                            '&student_id=${dose.studentId}',
-                          ),
-                          child: Text(
-                            context.tr(en: 'Review conflict', ar: 'مراجعة التعارض'),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+          if (home.isNotEmpty && logged == null) ...[
+            const SizedBox(height: 8),
+            NurseBanner(
+              color: SchooKeepColors.error,
+              icon: LucideIcons.home,
+              text: context.tr(
+                en: 'The parent gave this at home at ${nurseTime(home.first.givenAt)}.',
+                ar: 'أعطاه ولي الأمر في المنزل الساعة ${nurseTime(home.first.givenAt)}.',
               ),
             ),
-          ),
+          ],
+          if (logged == null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    icon: const Icon(LucideIcons.check, size: 16),
+                    label: Text(context.tr(en: 'Give', ar: 'إعطاء')),
+                    onPressed: _busy ? null : () => _give(d, m, s.scheduledAt),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busy ? null : () => _notGiven(m, s.scheduledAt),
+                    child: Text(context.tr(en: 'Not given', ar: 'لم تُعطَ')),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _timelineCardBody({
-    required bool isMissed,
-    bool isConflict = false,
-    required Widget child,
-  }) {
-    if (isMissed || isConflict) {
-      return AccentCard(
-        background: Colors.transparent,
-        accentColor: isConflict ? SchooKeepColors.warning : SchooKeepColors.error,
-        accentWidth: 3,
-        radius: 12,
-        padding: const EdgeInsets.all(12),
-        borderColor: SchooKeepColors.border,
-        child: child,
-      );
-    }
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: SchooKeepColors.border),
+  Widget _asNeededTile(BuildContext context, DailyDoseData d, Medication m) {
+    final givenToday = d.administrations.where((a) => a.medicationId == m.id && a.status == 'given').length;
+    return NurseTile(
+      leading: const Icon(LucideIcons.pill, color: SchooKeepColors.primary),
+      title: '${_student(d, m.studentId)} · ${nurseName(context, m.name, m.nameAr)} ${m.dosage ?? ''}',
+      subtitle: [
+        if ((m.instructions ?? '').isNotEmpty) m.instructions!,
+        if (givenToday > 0) context.tr(en: 'Given today: $givenToday', ar: 'أُعطيت اليوم: $givenToday'),
+        if (d.homeDosesFor(m).isNotEmpty) context.tr(en: 'Given at home today', ar: 'أُعطيت في المنزل اليوم'),
+      ].join(' · '),
+      trailing: TextButton(
+        onPressed: _busy ? null : () => _give(d, m, null),
+        child: Text(context.tr(en: 'Give', ar: 'إعطاء')),
       ),
-      child: child,
     );
   }
+
+  String _status(BuildContext context, String? s) => switch (s) {
+        'given' => context.tr(en: 'Given', ar: 'أُعطيت'),
+        'missed' => context.tr(en: 'Missed', ar: 'فائتة'),
+        'refused' => context.tr(en: 'Refused', ar: 'مرفوضة'),
+        'conflict' => context.tr(en: 'Held back', ar: 'لم تُعطَ'),
+        _ => context.tr(en: 'Pending', ar: 'قيد الانتظار'),
+      };
 }

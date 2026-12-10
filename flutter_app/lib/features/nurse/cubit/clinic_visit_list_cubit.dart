@@ -6,8 +6,8 @@ import '../../../data/repositories/clinic_repository.dart';
 
 /// Loads the clinic visit log from the API (`GET /clinic-visits`).
 class ClinicVisitListCubit extends Cubit<DataState<List<ClinicVisit>>> {
-  ClinicVisitListCubit(this._repo) : super(const DataLoading()) {
-    load();
+  ClinicVisitListCubit(this._repo, {String? date}) : super(const DataLoading()) {
+    load(date: date);
   }
 
   final ClinicRepository _repo;

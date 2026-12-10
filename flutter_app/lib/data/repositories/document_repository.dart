@@ -14,8 +14,8 @@ class DocumentRepository {
   final ApiClient _api;
 
   /// GET /documents?status=&student_id=  (paginated, newest first)
-  Future<Paginated<Document>> list({String? status, int? studentId}) async {
-    final qp = <String, dynamic>{};
+  Future<Paginated<Document>> list({String? status, int? studentId, int page = 1}) async {
+    final qp = <String, dynamic>{'page': page};
     if (status != null && status.isNotEmpty) qp['status'] = status;
     if (studentId != null) qp['student_id'] = studentId;
     final res = await _api.dio.get('/documents', queryParameters: qp);

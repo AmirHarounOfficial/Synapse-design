@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons/lucide_icons.dart';
@@ -7,660 +6,368 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../../../core/di/service_locator.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/network/data_state.dart';
+import '../../../core/router/safe_back.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/models/medication.dart';
+import '../../../data/models/student.dart';
 import '../../../data/repositories/medication_repository.dart';
+import '../../../data/repositories/student_repository.dart';
 import '../cubit/medication_detail_cubit.dart';
+import '../widgets/medication_status.dart';
+import '../widgets/nurse_ui.dart';
 
-/// Ported from `NurseMedicationDetail.tsx` and matching Figma Node `2:215`.
+/// One medication: the parent's approval, the prescription, and the nurse's
+/// actions (approve, decline, pause, resume, low supply, edit).
 class NurseMedicationDetailScreen extends StatelessWidget {
   const NurseMedicationDetailScreen({super.key, required this.id});
 
   final String id;
 
   @override
-  Widget build(BuildContext context) {
-    final medId = int.tryParse(id) ?? 0;
-    return BlocProvider(
-      create: (_) => MedicationDetailCubit(sl<MedicationRepository>(), medId),
-      child: const _MedicationDetailView(),
-    );
-  }
+  Widget build(BuildContext context) => BlocProvider(
+        create: (_) => MedicationDetailCubit(sl<MedicationRepository>(), sl<StudentRepository>(), int.tryParse(id) ?? 0),
+        child: const _View(),
+      );
 }
 
-class _MedicationDetailView extends StatelessWidget {
-  const _MedicationDetailView();
+class _View extends StatefulWidget {
+  const _View();
 
-  static const bool _isWithinDoseWindow = true;
+  @override
+  State<_View> createState() => _ViewState();
+}
+
+class _ViewState extends State<_View> {
+  bool _busy = false;
+
+  Future<void> _act(Future<String?> Function() action, String success) async {
+    setState(() => _busy = true);
+    final error = await action();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    nurseSnack(context, error ?? success, error: error != null);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<MedicationDetailCubit, DataState<Medication>>(
-      builder: (context, state) {
-        final title = switch (state) {
-          DataLoaded(:final data) => (data.name.isNotEmpty ? data.name : 'Maya Chen'),
-          _ => context.tr(en: 'Maya Chen', ar: 'مايا تشين'),
-        };
-        return SchooKeepScaffold(
-          reserveBottomNav: true,
-          appBar: SchooKeepAppBar(
-            title: title,
-            centerTitle: true,
-            onBack: () => context.go('/nurse/medications'),
-            actions: [
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: IconButton(
-                  onPressed: () => _openOverflowMenu(
-                    context,
-                    state is DataLoaded<Medication> ? state.data : null,
-                  ),
-                  icon: const Icon(
-                    LucideIcons.moreVertical,
-                    size: 24,
-                    color: SchooKeepColors.textSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          body: switch (state) {
-            DataLoading() => const Center(child: CircularProgressIndicator()),
-            DataError(:final message) => _errorView(context, message),
-            DataLoaded(:final data) => _content(context, data),
-          },
-        );
-      },
-    );
-  }
-
-  Widget _errorView(BuildContext context, String message) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              LucideIcons.wifiOff,
-              size: 36,
-              color: SchooKeepColors.textSecondary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: SchooKeepColors.textSecondary),
-            ),
-            const SizedBox(height: 16),
-            SchooKeepButton(
-              label: context.tr(en: 'Retry', ar: 'إعادة المحاولة'),
-              fullWidth: false,
-              onPressed: () => context.read<MedicationDetailCubit>().load(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _openOverflowMenu(BuildContext context, Medication? med) {
-    final isRTL = context.isRTL;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: SchooKeepColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 8),
-              if (med != null && med.isLowSupply)
-                ListTile(
-                  leading: const Icon(LucideIcons.alertTriangle, size: 20, color: SchooKeepColors.warning),
-                  title: Text(
-                    isRTL ? 'عرض تنبيه المخزون' : 'View supply alert',
-                    style: const TextStyle(fontSize: 15, color: SchooKeepColors.textPrimary),
-                  ),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    context.go('/nurse/medications/low-supply?medication_id=${med.id}');
-                  },
-                ),
-              ListTile(
-                leading: const Icon(LucideIcons.copy, size: 20, color: SchooKeepColors.primary),
-                title: Text(
-                  isRTL ? 'نسخ معلومات الدواء' : 'Copy medication info',
-                  style: const TextStyle(fontSize: 15, color: SchooKeepColors.textPrimary),
-                ),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  if (med == null) return;
-                  final summary = [
-                    med.displayName,
-                    if ((med.dosage ?? '').isNotEmpty) med.dosage,
-                    if ((med.prescribedBy ?? '').isNotEmpty)
-                      (isRTL ? 'وصفها: ${med.prescribedBy}' : 'Prescribed by ${med.prescribedBy}'),
-                  ].join(' · ');
-                  Clipboard.setData(ClipboardData(text: summary));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(isRTL ? 'تم نسخ معلومات الدواء' : 'Medication info copied'),
+    final cubit = context.read<MedicationDetailCubit>();
+    return SchooKeepScaffold(
+      roleContext: 'nurse',
+      title: context.tr(en: 'Medication', ar: 'الدواء'),
+      onBack: () => context.safeBack('/nurse/medications'),
+      body: BlocBuilder<MedicationDetailCubit, DataState<MedicationDetail>>(
+        builder: (context, state) => NurseAsync<MedicationDetail>(
+          state: state,
+          onRetry: cubit.load,
+          builder: (d) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(context, d),
+                NurseSectionTitle(context.tr(en: 'Approval', ar: 'الموافقة')),
+                _handOff(context, d),
+                NurseSectionTitle(context.tr(en: 'Treatment', ar: 'العلاج')),
+                _details(context, d.medication),
+                NurseSectionTitle(context.tr(en: 'Actions', ar: 'الإجراءات')),
+                _actions(context, d),
+                if (d.medication.administrations.isNotEmpty) ...[
+                  NurseSectionTitle(context.tr(en: 'Recent doses', ar: 'الجرعات الأخيرة')),
+                  for (final a in d.medication.administrations.take(10))
+                    NurseTile(
+                      leading: Icon(
+                        a.status == 'given' ? LucideIcons.checkCircle : LucideIcons.xCircle,
+                        color: a.status == 'given' ? SchooKeepColors.accent : SchooKeepColors.warning,
+                      ),
+                      title: _doseStatus(context, a.status),
+                      subtitle: nurseDateTime(nurseParse(a.administeredAt ?? a.scheduledFor)),
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _onMarkAsGiven(BuildContext context, Medication med) async {
-    final isRTL = context.isRTL;
-    final messenger = ScaffoldMessenger.of(context);
-    if (med.isPending) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            isRTL
-                ? 'عذراً، لا يمكن إعطاء الدواء قبل الحصول على موافقة الطبيب'
-                : 'Action Blocked: Medication cannot be given without physician approval.',
+                ],
+              ],
+            ),
           ),
         ),
-      );
-      return;
-    }
-    if (!_isWithinDoseWindow) return;
-    final error = await context.read<MedicationDetailCubit>().markAsGiven();
-    if (!context.mounted) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          error ??
-              (isRTL
-                  ? 'تم تسجيل إعطاء الجرعة بنجاح'
-                  : 'Dose marked as given successfully!'),
-        ),
-        backgroundColor: error != null ? SchooKeepColors.error : null,
       ),
     );
   }
 
-  Widget _content(BuildContext context, Medication med) {
-    final studentName = med.name.isNotEmpty ? med.name : context.tr(en: 'Maya Chen', ar: 'مايا تشين');
-    final gradeRoom = context.tr(en: 'Grade 5 · Room 204', ar: 'الصف الخامس · غرفة 204');
-    final medDisplayName = (med.dosage ?? '').isNotEmpty ? med.dosage! : 'Methylphenidate 20mg';
-    final isPending = med.isPending;
-
-    return Padding(
-      padding: const EdgeInsets.all(16),
+  Widget _header(BuildContext context, MedicationDetail d) {
+    final m = d.medication;
+    final s = d.student;
+    return SchooKeepCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Student Profile Header Card (Matching Figma Node 2:215)
-          SchooKeepCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        color: SchooKeepColors.primary,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Text(
-                        'MC',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            studentName,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: SchooKeepColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            gradeRoom,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: SchooKeepColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    SchooKeepBadge(
-                      label: context.tr(en: 'Physician order', ar: 'أمر طبيب معتمد'),
-                      icon: LucideIcons.checkCircle2,
-                      background: const Color(0xFFD1FAE5),
-                      foreground: const Color(0xFF065F46),
-                      fontSize: 11,
-                    ),
-                    SchooKeepBadge(
-                      label: context.tr(en: 'Parent consent', ar: 'موافقة ولي الأمر'),
-                      icon: LucideIcons.checkCircle2,
-                      background: const Color(0xFFD1FAE5),
-                      foreground: const Color(0xFF065F46),
-                      fontSize: 11,
-                    ),
-                  ],
-                ),
-              ],
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(nurseName(context, m.name, m.nameAr),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+              MedicationStateChip(m),
+            ],
           ),
-          const SizedBox(height: 12),
-
-          // 2. Medication Header Card (Matching Figma Node 2:215)
-          SchooKeepCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            medDisplayName,
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: SchooKeepColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          SchooKeepBadge(
-                            label: med.endDate == null
-                                ? context.tr(en: 'Permanent', ar: 'دائم')
-                                : context.tr(en: 'Temporary', ar: 'مؤقت'),
-                            background: const Color(0xFFEFF6FF),
-                            foreground: SchooKeepColors.primary,
-                            fontSize: 12,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: SchooKeepColors.border),
-                      ),
-                      child: const Icon(
-                        LucideIcons.camera,
-                        size: 24,
-                        color: SchooKeepColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      LucideIcons.lock,
-                      size: 14,
-                      color: SchooKeepColors.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        context.tr(
-                          en: 'Record created by Nurse Jane Smith · License #RN-4521 · May 15 2026 09:32:47',
-                          ar: 'تم إنشاء السجل بواسطة الممرضة جين سميث · ترخيص #RN-4521 · 15 مايو 2026 09:32:47',
-                        ),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontStyle: FontStyle.italic,
-                          color: SchooKeepColors.textSecondary,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // 3. Low Supply Warning Card (Matching Figma Node 2:215)
-          _amberAccentCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      LucideIcons.alertTriangle,
-                      size: 20,
-                      color: SchooKeepColors.warning,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            context.tr(en: 'Low Supply', ar: 'تنبيه نقص المخزون'),
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF92400E),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            context.tr(
-                              en: '12 doses remaining · Expires Jun 15, 2026',
-                              ar: 'متبقي 12 جرعة · تنتهي الصلاحية في 15 يونيو 2026',
-                            ),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF92400E),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: 0.4,
-                    minHeight: 8,
-                    backgroundColor: const Color(0xFFFEF3C7),
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      Color(0xFFF59E0B),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // 4. Home Dose Reported Alert Card (Matching Figma Node 2:215)
-          _amberAccentCard(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  LucideIcons.alertTriangle,
-                  size: 20,
-                  color: SchooKeepColors.warning,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr(
-                          en: 'Home dose reported at 7:00 AM — school dose adjusted to 11:30 AM',
-                          ar: 'تم الإبلاغ عن جرعة منزلية الساعة 7:00 صباحاً — تم تعديل موعد جرعة المدرسة إلى 11:30 صباحاً',
-                        ),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF92400E),
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      GestureDetector(
-                        onTap: () {},
-                        child: Text(
-                          context.tr(en: 'View details', ar: 'عرض التفاصيل'),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: SchooKeepColors.primary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // 5. Next Dose Card (Matching Figma Node 2:215)
-          SchooKeepCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      LucideIcons.clock,
-                      size: 20,
-                      color: SchooKeepColors.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      context.tr(en: 'Next Dose', ar: 'الجرعة القادمة'),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: SchooKeepColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  '11:00 AM',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: SchooKeepColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SchooKeepBadge(
-                  label: context.tr(en: 'Scheduled', ar: 'مجدولة'),
-                  icon: LucideIcons.clock,
-                  background: const Color(0xFFDBEAFE),
-                  foreground: const Color(0xFF1E40AF),
-                  fontSize: 12,
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: isPending ? const Color(0xFFE5E7EB) : const Color(0xFF10B981),
-                      disabledBackgroundColor: const Color(0xFFE5E7EB),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () => _onMarkAsGiven(context, med),
+          if (m.dosage != null) Text(m.dosage!, style: const TextStyle(color: SchooKeepColors.textSecondary)),
+          if (s != null) ...[
+            const Divider(height: 20),
+            InkWell(
+              onTap: () => context.push('/nurse/students/${s.id}'),
+              child: Row(
+                children: [
+                  NurseAvatar(s.initials, size: 32, photoUrl: s.photoUrl),
+                  const SizedBox(width: 8),
+                  Expanded(
                     child: Text(
-                      context.tr(en: 'Mark as Given', ar: 'تسجيل كمعطى'),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: isPending ? const Color(0xFF9CA3AF) : Colors.white,
-                      ),
+                      '${nurseName(context, s.name, s.nameAr)}${s.classLabel.isEmpty ? '' : ' · ${s.classLabel}'}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),
-                ),
-              ],
+                  if (s.hasSevereAllergy) NurseChip(context.tr(en: 'Severe allergy', ar: 'حساسية شديدة'), color: SchooKeepColors.error),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-
-          // 6. Dose Log Card (Matching Figma Node 2:215)
-          SchooKeepCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.tr(en: 'Dose Log', ar: 'سجل الجرعات المعطاة'),
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: SchooKeepColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _doseLogRow(
-                  context,
-                  time: '08:30:47',
-                  date: context.tr(en: 'May 24, 2026', ar: '24 مايو 2026'),
-                  administeredBy: context.tr(en: 'Administered by Nurse Jane Smith', ar: 'بواسطة الممرضة جين سميث'),
-                ),
-                const Divider(height: 24, thickness: 1, color: Color(0xFFF1F5F9)),
-                _doseLogRow(
-                  context,
-                  time: '08:31:12',
-                  date: context.tr(en: 'May 23, 2026', ar: '23 مايو 2026'),
-                  administeredBy: context.tr(en: 'Administered by Nurse Jane Smith', ar: 'بواسطة الممرضة جين سميث'),
-                ),
-                const Divider(height: 24, thickness: 1, color: Color(0xFFF1F5F9)),
-                _doseLogRow(
-                  context,
-                  time: '08:29:55',
-                  date: context.tr(en: 'May 22, 2026', ar: '22 مايو 2026'),
-                  administeredBy: context.tr(en: 'Administered by Nurse Sarah Johnson', ar: 'بواسطة الممرضة سارة جونسون'),
-                ),
-                const SizedBox(height: 16),
-                Center(
-                  child: GestureDetector(
-                    onTap: () {},
-                    child: Text(
-                      context.tr(en: 'View all', ar: 'عرض الكل'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: SchooKeepColors.primary,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _doseLogRow(
-    BuildContext context, {
-    required String time,
-    required String date,
-    required String administeredBy,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    time,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: SchooKeepColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Icon(
-                    LucideIcons.lock,
-                    size: 14,
-                    color: SchooKeepColors.textSecondary,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Text(
-                date,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: SchooKeepColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                administeredBy,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: SchooKeepColors.textSecondary,
-                ),
-              ),
-            ],
+  Widget _handOff(BuildContext context, MedicationDetail d) {
+    final m = d.medication;
+    final parentName = d.approvedByParentName;
+    final pausedByParent = _pausedByParent(d);
+    return SchooKeepCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _step(
+            context,
+            done: m.parentAuthorized,
+            title: context.tr(en: 'Parent approval', ar: 'موافقة ولي الأمر'),
+            detail: m.parentAuthorized
+                ? context.tr(
+                    en: 'Approved${parentName == null ? '' : ' by $parentName'} on ${nurseDateTime(nurseParse(m.parentAuthorizedAt))}',
+                    ar: 'تمت الموافقة${parentName == null ? '' : ' من $parentName'} بتاريخ ${nurseDateTime(nurseParse(m.parentAuthorizedAt))}',
+                  )
+                : context.tr(en: 'The parent has not approved this medication yet.', ar: 'لم يوافق ولي الأمر على هذا الدواء بعد.'),
           ),
-        ),
-        const SizedBox(width: 8),
-        SchooKeepBadge(
-          label: context.tr(en: 'Given', ar: 'تم إعطاؤه'),
-          icon: LucideIcons.checkCircle2,
-          background: const Color(0xFFD1FAE5),
-          foreground: const Color(0xFF065F46),
-          fontSize: 11,
-        ),
-      ],
+          const SizedBox(height: 12),
+          _step(
+            context,
+            done: m.hasPrescription,
+            title: context.tr(en: "Doctor's prescription", ar: 'وصفة الطبيب'),
+            detail: m.hasPrescription
+                ? [
+                    m.prescription?.title ?? context.tr(en: 'Prescription attached', ar: 'الوصفة مرفقة'),
+                    if (m.prescribedBy != null) m.prescribedBy!,
+                  ].join(' · ')
+                : context.tr(en: 'No prescription attached. The parent attaches it in the app.', ar: 'لا توجد وصفة مرفقة. يرفقها ولي الأمر من التطبيق.'),
+            action: m.hasPrescription
+                ? TextButton.icon(
+                    icon: const Icon(LucideIcons.fileText, size: 16),
+                    label: Text(context.tr(en: 'Open prescription', ar: 'فتح الوصفة')),
+                    onPressed: () => context.push('/nurse/documents/review/${m.prescriptionDocumentId}'),
+                  )
+                : null,
+          ),
+          const SizedBox(height: 12),
+          _step(
+            context,
+            done: m.isApproved,
+            title: context.tr(en: 'Your check', ar: 'مراجعتك'),
+            detail: m.isApproved
+                ? context.tr(en: 'Approved on ${nurseDateTime(nurseParse(m.approvedAt))}', ar: 'تمت الموافقة بتاريخ ${nurseDateTime(nurseParse(m.approvedAt))}')
+                : m.isDeclined
+                    ? context.tr(en: 'Declined: ${m.declinedReason ?? ''}', ar: 'مرفوض: ${m.declinedReason ?? ''}')
+                    : context.tr(en: 'Not approved yet.', ar: 'لم تتم الموافقة بعد.'),
+          ),
+          if (m.isSuspended) ...[
+            const SizedBox(height: 12),
+            NurseBanner(
+              color: SchooKeepColors.warning,
+              icon: LucideIcons.pauseCircle,
+              text: [
+                pausedByParent
+                    ? context.tr(en: 'Paused by the parent', ar: 'أوقفه ولي الأمر مؤقتاً')
+                    : context.tr(en: 'Paused', ar: 'موقوف مؤقتاً'),
+                nurseDateTime(nurseParse(m.suspendedAt)),
+                if ((m.suspendedReason ?? '').isNotEmpty) m.suspendedReason!,
+              ].join(' · '),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
-  Widget _amberAccentCard({required Widget child}) {
-    return AccentCard(
-      background: const Color(0xFFFFFBEB),
-      accentColor: const Color(0xFFF59E0B),
-      accentWidth: 4,
-      radius: 12,
-      padding: const EdgeInsets.all(16),
-      child: child,
-    );
+  bool _pausedByParent(MedicationDetail d) {
+    final by = d.medication.suspendedBy;
+    if (by == null) return false;
+    return (d.student?.guardians ?? const <Guardian>[]).any((g) => g.id == by);
   }
+
+  Widget _step(BuildContext context, {required bool done, required String title, required String detail, Widget? action}) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(done ? LucideIcons.checkCircle : LucideIcons.circle,
+              size: 20, color: done ? SchooKeepColors.accent : SchooKeepColors.textSecondary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(detail, style: const TextStyle(fontSize: 13, color: SchooKeepColors.textSecondary)),
+                ?action,
+              ],
+            ),
+          ),
+        ],
+      );
+
+  Widget _details(BuildContext context, Medication m) => SchooKeepCard(
+        child: Column(
+          children: [
+            NurseKeyValue(context.tr(en: 'Dose', ar: 'الجرعة'), m.dosage),
+            NurseKeyValue(context.tr(en: 'Route', ar: 'طريقة الإعطاء'), m.route),
+            NurseKeyValue(context.tr(en: 'Dose times', ar: 'أوقات الجرعات'), medicationTimes(m)),
+            NurseKeyValue(context.tr(en: 'Instructions', ar: 'التعليمات'), m.instructions),
+            NurseKeyValue(context.tr(en: 'Prescribed by', ar: 'الطبيب الواصف'), m.prescribedBy),
+            NurseKeyValue(context.tr(en: 'Supply at school', ar: 'الكمية في المدرسة'),
+                m.supplyCount == null ? null : '${m.supplyCount}${m.lowSupplyThreshold == null ? '' : ' (${context.tr(en: 'alert at', ar: 'تنبيه عند')} ${m.lowSupplyThreshold})'}'),
+            NurseKeyValue(context.tr(en: 'Start', ar: 'البداية'), m.startDate),
+            NurseKeyValue(context.tr(en: 'End', ar: 'النهاية'), m.endDate),
+          ],
+        ),
+      );
+
+  Widget _actions(BuildContext context, MedicationDetail d) {
+    final m = d.medication;
+    final cubit = context.read<MedicationDetailCubit>();
+    final canApprove = m.isPending && m.parentAuthorized && m.hasPrescription;
+    final whyNot = !m.isPending
+        ? null
+        : !m.parentAuthorized
+            ? context.tr(en: 'You can approve once the parent has approved it.', ar: 'يمكنك الموافقة بعد موافقة ولي الأمر.')
+            : !m.hasPrescription
+                ? context.tr(en: "You can approve once the doctor's prescription is attached.", ar: 'يمكنك الموافقة بعد إرفاق وصفة الطبيب.')
+                : null;
+    final children = <Widget>[];
+    void add(Widget w) => children.addAll([w, const SizedBox(height: 8)]);
+
+    if (m.isPending) {
+      add(SchooKeepButton(
+        label: context.tr(en: 'Approve', ar: 'موافقة'),
+        icon: LucideIcons.checkCircle,
+        onPressed: (_busy || !canApprove)
+            ? null
+            : () async {
+                final ok = await nurseConfirm(
+                  context,
+                  title: context.tr(en: 'Approve this medication?', ar: 'الموافقة على هذا الدواء؟'),
+                  message: context.tr(
+                    en: 'You checked the prescription. After approval, doses can be given at school. The parent is notified.',
+                    ar: 'تحققت من الوصفة. بعد الموافقة يمكن إعطاء الجرعات في المدرسة. سيتم إشعار ولي الأمر.',
+                  ),
+                );
+                if (ok && context.mounted) {
+                  await _act(cubit.approve, context.tr(en: 'Medication approved.', ar: 'تمت الموافقة على الدواء.'));
+                }
+              },
+      ));
+      if (whyNot != null) add(NurseBanner(text: whyNot, color: SchooKeepColors.warning));
+      add(SchooKeepButton(
+        label: context.tr(en: 'Decline', ar: 'رفض'),
+        icon: LucideIcons.xCircle,
+        variant: SchooKeepButtonVariant.danger,
+        onPressed: _busy
+            ? null
+            : () async {
+                final reason = await nursePromptText(
+                  context,
+                  title: context.tr(en: 'Decline medication', ar: 'رفض الدواء'),
+                  label: context.tr(en: 'Reason (sent to the parent)', ar: 'السبب (يُرسل إلى ولي الأمر)'),
+                  confirmColor: SchooKeepColors.error,
+                );
+                if (reason != null && context.mounted) {
+                  await _act(() => cubit.decline(reason), context.tr(en: 'Medication declined.', ar: 'تم رفض الدواء.'));
+                }
+              },
+      ));
+    }
+    if (m.isPending || m.isApproved) {
+      add(SchooKeepButton(
+        label: context.tr(en: 'Pause', ar: 'إيقاف مؤقت'),
+        icon: LucideIcons.pauseCircle,
+        variant: SchooKeepButtonVariant.outline,
+        onPressed: _busy
+            ? null
+            : () async {
+                final reason = await nursePromptText(
+                  context,
+                  title: context.tr(en: 'Pause medication', ar: 'إيقاف الدواء مؤقتاً'),
+                  label: context.tr(en: 'Reason (sent to the parent)', ar: 'السبب (يُرسل إلى ولي الأمر)'),
+                );
+                if (reason != null && context.mounted) {
+                  await _act(() => cubit.suspend(reason), context.tr(en: 'Medication paused.', ar: 'تم إيقاف الدواء مؤقتاً.'));
+                }
+              },
+      ));
+    }
+    if (m.isSuspended) {
+      if (_pausedByParent(d)) {
+        add(NurseBanner(
+          text: context.tr(
+            en: 'The parent paused this medication; only the parent can resume it.',
+            ar: 'أوقف ولي الأمر هذا الدواء؛ ولا يستأنفه إلا ولي الأمر.',
+          ),
+          color: SchooKeepColors.warning,
+        ));
+      }
+      add(SchooKeepButton(
+        label: context.tr(en: 'Resume', ar: 'استئناف'),
+        icon: LucideIcons.playCircle,
+        onPressed: _busy ? null : () => _act(cubit.resume, context.tr(en: 'Medication resumed.', ar: 'تم استئناف الدواء.')),
+      ));
+    }
+    if (!m.isDeclined) {
+      add(SchooKeepButton(
+        label: context.tr(en: 'Notify parents: low supply', ar: 'إبلاغ ولي الأمر: الكمية منخفضة'),
+        icon: LucideIcons.bell,
+        variant: m.isLowSupply ? SchooKeepButtonVariant.primary : SchooKeepButtonVariant.outline,
+        onPressed: _busy
+            ? null
+            : () => _act(cubit.notifyLowSupply,
+                context.tr(en: 'The parents were told to bring more.', ar: 'تم إبلاغ ولي الأمر بإحضار كمية إضافية.')),
+      ));
+      add(SchooKeepButton(
+        label: context.tr(en: 'Edit', ar: 'تعديل'),
+        icon: LucideIcons.edit3,
+        variant: SchooKeepButtonVariant.outline,
+        onPressed: _busy
+            ? null
+            : () async {
+                await context.push('/nurse/medications/${m.id}/edit');
+                if (mounted) cubit.load();
+              },
+      ));
+      add(NurseBanner(
+        text: context.tr(
+          en: 'Changing the name, dose, route or instructions sends the medication back to the parent for approval.',
+          ar: 'تعديل الاسم أو الجرعة أو طريقة الإعطاء أو التعليمات يعيد الدواء إلى ولي الأمر للموافقة من جديد.',
+        ),
+      ));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+  }
+
+  String _doseStatus(BuildContext context, String? s) => switch (s) {
+        'given' => context.tr(en: 'Given', ar: 'أُعطيت'),
+        'missed' => context.tr(en: 'Missed', ar: 'فائتة'),
+        'refused' => context.tr(en: 'Refused', ar: 'رفضها الطالب'),
+        'conflict' => context.tr(en: 'Not given (conflict)', ar: 'لم تُعطَ (تعارض)'),
+        _ => context.tr(en: 'Pending', ar: 'قيد الانتظار'),
+      };
 }

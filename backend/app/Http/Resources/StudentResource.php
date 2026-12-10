@@ -32,13 +32,18 @@ class StudentResource extends JsonResource
             'curriculum' => $this->when(! $driver, $this->curriculum),
             'medical_summary' => $this->when(! $driver, $this->medical_summary),
             'profile_active' => $this->profile_active,
-            'allergens' => $this->whenLoaded('allergens', fn () => $this->allergens->map(fn ($a) => [
-                'id' => $a->id,
-                'allergen' => $a->allergen,
-                'allergen_ar' => $a->allergen_ar,
-                'severity' => $a->severity,
-                'notes' => $a->notes,
-            ])),
+            // Drivers get only severe and life-threatening allergies (no notes), so they
+            // can act and call 911 if a child reacts on the bus.
+            'allergens' => $this->whenLoaded('allergens', fn () => $this->allergens
+                ->filter(fn ($a) => ! $driver || in_array($a->severity, ['severe', 'life_threatening'], true))
+                ->values()
+                ->map(fn ($a) => [
+                    'id' => $a->id,
+                    'allergen' => $a->allergen,
+                    'allergen_ar' => $a->allergen_ar,
+                    'severity' => $a->severity,
+                    'notes' => $driver ? null : $a->notes,
+                ])),
             'guardians' => $this->when(
                 $role === Role::Nurse && $this->relationLoaded('guardians'),
                 fn () => $this->guardians->map(fn ($g) => [

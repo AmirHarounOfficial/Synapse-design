@@ -33,7 +33,7 @@ class AnalyticsController extends Controller
         return response()->json([
             'total_students' => Student::where('school_id', $schoolId)->count(),
             'active_medications' => $this->medicationsForSchool($schoolId)
-                ->where('status', 'active')->count(),
+                ->whereIn('status', ['approved', 'active'])->count(),
             'clinic_visits_today' => ClinicVisit::where('school_id', $schoolId)
                 ->whereDate('visited_at', now()->toDateString())->count(),
             'clinic_visits_this_week' => ClinicVisit::where('school_id', $schoolId)
@@ -104,9 +104,6 @@ class AnalyticsController extends Controller
             'students_with_approved_document_pct' => $approvedPct,
             'medications_awaiting_parent' => $this->medicationsForSchool($schoolId)->where('status', 'pending')->whereNull('parent_authorized_at')->count(),
             'medications_awaiting_review' => $this->medicationsForSchool($schoolId)->where('status', 'pending')->whereNotNull('parent_authorized_at')->count(),
-            'medications_needing_physician_review' => $this->medicationsForSchool($schoolId)
-                ->where('status', 'pending')
-                ->count(),
             'low_supply_medications' => $this->lowSupplyQuery($schoolId)->count(),
             'expiring_documents' => $this->documentsForSchool($schoolId)
                 ->whereNotNull('expiry_date')

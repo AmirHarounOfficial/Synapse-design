@@ -1,980 +1,514 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import '../../../core/di/service_locator.dart';
 import '../../../core/localization/l10n_ext.dart';
+import '../../../core/network/data_state.dart';
+import '../../../core/router/safe_back.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
-import '../widgets/hijri_date_chip.dart';
-import 'package:schookeep/core/router/safe_back.dart';
+import '../../../data/models/activity_restriction.dart';
+import '../../../data/models/student.dart';
+import '../../../data/repositories/care_repository.dart';
+import '../../../data/repositories/clinic_repository.dart';
+import '../../../data/repositories/medication_repository.dart';
+import '../../../data/repositories/student_repository.dart';
+import '../cubit/student_profile_cubit.dart';
+import '../widgets/early_dismissal_sheet.dart';
+import '../widgets/medication_status.dart';
+import '../widgets/nurse_ui.dart';
 
-/// Student health profile screen with Saudi insurance and ID fields.
-/// block, and a tabbed section (Medications / Visit History / Documents /
-/// Screenings). Bilingual. Route is `/nurse/students/:id`.
-class StudentHealthProfileScreen extends StatefulWidget {
+/// A student's health record: allergies, medications, activity restrictions,
+/// guardians, authorised persons and clinic visits, plus early dismissal.
+class StudentHealthProfileScreen extends StatelessWidget {
   const StudentHealthProfileScreen({super.key, required this.id});
 
   final String id;
 
   @override
-  State<StudentHealthProfileScreen> createState() =>
-      _StudentHealthProfileScreenState();
+  Widget build(BuildContext context) => BlocProvider(
+        create: (_) => StudentProfileCubit(
+          sl<StudentRepository>(),
+          sl<MedicationRepository>(),
+          sl<CareRepository>(),
+          sl<ClinicRepository>(),
+          int.tryParse(id) ?? 0,
+        ),
+        child: const _View(),
+      );
 }
 
-class _Medication {
-  const _Medication(this.name, this.dose, this.nextTime, this.status);
-  final String name;
-  final String dose;
-  final String nextTime;
-  final String status;
+String severityLabel(BuildContext context, String? s) => switch (s) {
+      'mild' => context.tr(en: 'Mild', ar: 'خفيفة'),
+      'moderate' => context.tr(en: 'Moderate', ar: 'متوسطة'),
+      'severe' => context.tr(en: 'Severe', ar: 'شديدة'),
+      'life_threatening' => context.tr(en: 'Life-threatening', ar: 'مهددة للحياة'),
+      _ => context.tr(en: 'Not set', ar: 'غير محددة'),
+    };
+
+Color severityColor(String? s) => switch (s) {
+      'life_threatening' || 'severe' => SchooKeepColors.error,
+      'moderate' => SchooKeepColors.warning,
+      _ => SchooKeepColors.secondary,
+    };
+
+String restrictionTypeLabel(BuildContext context, String t) => switch (t) {
+      'sport' => context.tr(en: 'Sport / PE', ar: 'الرياضة'),
+      'outdoor' => context.tr(en: 'Outdoor activity', ar: 'النشاط الخارجي'),
+      'diet' => context.tr(en: 'Food', ar: 'الطعام'),
+      _ => context.tr(en: 'Other', ar: 'أخرى'),
+    };
+
+class _View extends StatefulWidget {
+  const _View();
+
+  @override
+  State<_View> createState() => _ViewState();
 }
 
-class _Visit {
-  const _Visit(this.date, this.reason, this.nurse, this.locked);
-  final String date;
-  final String reason;
-  final String nurse;
-  final bool locked;
-}
+class _ViewState extends State<_View> {
+  bool _busy = false;
 
-class _Doc {
-  const _Doc(this.name, this.status);
-  final String name;
-  final String status;
-}
-
-class _Screening {
-  const _Screening(this.type, this.date, this.nurse, this.values);
-  final String type;
-  final String date;
-  final String nurse;
-  final String values;
-}
-
-class _StudentHealthProfileScreenState
-    extends State<StudentHealthProfileScreen> {
-  String _activeTab = 'medications';
-  String _curriculum = 'British';
-
-  static const _medicationsData = <_Medication>[
-    _Medication('Albuterol Inhaler 90mcg', '2 puffs', '2:00 PM', 'upcoming'),
-    _Medication('Adderall XR 10mg', '1 tablet', '8:00 AM', 'given'),
-  ];
-
-  static const _curricula = [
-    'Saudi National',
-    'British',
-    'American',
-    'Indian',
-    'IB',
-    'Other',
-  ];
-
-  static (Color bg, Color fg) _statusStyle(String status) {
-    switch (status) {
-      case 'given':
-      case 'approved':
-        return (SchooKeepColors.greenChipBg, SchooKeepColors.greenChipText);
-      case 'pending':
-        return (SchooKeepColors.amberChipBg, SchooKeepColors.amberText);
-      case 'upcoming':
-        return (const Color(0xFFDBEAFE), const Color(0xFF1E40AF));
-      case 'missing':
-        return (const Color(0xFFFEE2E2), SchooKeepColors.error);
-      default:
-        return (SchooKeepColors.border, SchooKeepColors.textSecondary);
-    }
-  }
-
-  String _statusLabel(String status, bool isRTL) {
-    if (isRTL) {
-      switch (status) {
-        case 'given':
-          return 'أعطي';
-        case 'pending':
-          return 'معلق';
-        case 'upcoming':
-          return 'قادم';
-        case 'approved':
-          return 'معتمد';
-        case 'missing':
-          return 'مفقود';
-        default:
-          return status;
-      }
-    }
-    return status[0].toUpperCase() + status.substring(1);
-  }
-
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _shareProfile(bool isRTL) async {
-    const summary =
-        'Emma Rodriguez\n'
-        'Grade 3 · Room 204\n'
-        'National ID: 1123456789\n'
-        'DOB: 19/05/2016\n'
-        'Medical Alerts: Asthma, Peanut Allergy\n'
-        'Insurance: Daman Health (DM-992384-01)';
-    await Clipboard.setData(const ClipboardData(text: summary));
+  Future<void> _run(Future<String?> Function() action, String success) async {
+    setState(() => _busy = true);
+    final error = await action();
     if (!mounted) return;
-    _toast(
-      isRTL
-          ? 'تم نسخ ملخص الملف الصحي إلى الحافظة'
-          : 'Health profile summary copied to clipboard',
-    );
+    setState(() => _busy = false);
+    nurseSnack(context, error ?? success, error: error != null);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isRTL = context.isRTL;
-
-    final visits = <_Visit>[
-      _Visit(
-        '24/05/2026',
-        isRTL ? 'إعطاء الدواء المعتاد' : 'Routine medication',
-        'Nurse Emily Smith RN-4521',
-        true,
-      ),
-      _Visit(
-        '23/05/2026',
-        isRTL ? 'إصابة طفيفة' : 'Minor injury',
-        'Nurse Emily Smith RN-4521',
-        true,
-      ),
-      _Visit(
-        '20/05/2026',
-        isRTL ? 'وعكة صحية' : 'Illness',
-        'Nurse Sarah Johnson RN-3298',
-        true,
-      ),
-    ];
-
-    final documents = <_Doc>[
-      _Doc(isRTL ? 'أمر الطبيب المعالج' : 'Physician Order', 'approved'),
-      _Doc(isRTL ? 'موافقة ولي الأمر' : 'Parent Consent', 'approved'),
-      _Doc(isRTL ? 'بطاقة التأمين الصحي' : 'Insurance Card', 'pending'),
-      _Doc(isRTL ? 'سجل التطعيمات' : 'Immunization Record', 'approved'),
-    ];
-
-    final screenings = <_Screening>[
-      _Screening(
-        isRTL ? 'فحص النظر' : 'Vision',
-        '01/05/2026',
-        'ES',
-        '20/20 OD, 20/20 OS',
-      ),
-      _Screening(
-        isRTL ? 'فحص السمع' : 'Hearing',
-        '01/05/2026',
-        'ES',
-        isRTL ? 'سليم' : 'Pass bilateral',
-      ),
-    ];
-
-    final tabs = [
-      (id: 'medications', label: isRTL ? 'الأدوية' : 'Medications'),
-      (id: 'visits', label: isRTL ? 'سجل الزيارات' : 'Visit History'),
-      (id: 'documents', label: isRTL ? 'المستندات' : 'Documents'),
-      (id: 'screenings', label: isRTL ? 'الفحوصات' : 'Screenings'),
-    ];
-
+    final cubit = context.read<StudentProfileCubit>();
     return SchooKeepScaffold(
-      reserveBottomNav: true,
-      appBar: SchooKeepAppBar(
-        title: 'Emma Rodriguez',
-        centerTitle: true,
-        onBack: () => context.safeBack(),
-        actions: [
-          IconButton(
-            tooltip: context.tr(en: 'Medicine inventory', ar: 'مخزون الأدوية'),
-            onPressed: int.tryParse(widget.id) == null
-                ? null
-                : () => context.go('/nurse/students/${widget.id}/inventory'),
-            icon: const Icon(LucideIcons.package, size: 20),
-          ),
-          InkWell(
-            onTap: () => _shareProfile(isRTL),
-            borderRadius: BorderRadius.circular(999),
-            child: const SizedBox(
-              width: 44,
-              height: 44,
-              child: Icon(
-                LucideIcons.share2,
-                size: 20,
-                color: SchooKeepColors.textSecondary,
-              ),
+      roleContext: 'nurse',
+      title: context.tr(en: 'Health record', ar: 'السجل الصحي'),
+      onBack: () => context.safeBack('/nurse/students'),
+      body: BlocBuilder<StudentProfileCubit, DataState<StudentProfile>>(
+        builder: (context, state) => NurseAsync<StudentProfile>(
+          state: state,
+          onRetry: cubit.load,
+          builder: (p) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(context, p.student),
+                const SizedBox(height: 12),
+                _quickActions(context, p.student),
+                _allergies(context, p.student),
+                _medications(context, p),
+                _restrictions(context, p),
+                _guardians(context, p.student),
+                _authorized(context, p.student),
+                _visits(context, p),
+              ],
             ),
           ),
-        ],
+        ),
       ),
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+    );
+  }
+
+  Widget _header(BuildContext context, Student s) => SchooKeepCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _heroCard(isRTL),
-            const SizedBox(height: 16),
-            _insuranceCard(isRTL),
-            const SizedBox(height: 16),
-            _tabBar(tabs),
-            const SizedBox(height: 16),
-            _tabContent(isRTL, visits, documents, screenings),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _heroCard(bool isRTL) {
-    final medicalAlerts = isRTL
-        ? ['ربو', 'حساسية الفول السوداني']
-        : ['Asthma', 'Peanut Allergy'];
-    return SchooKeepCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFEFF6FF),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'ER',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w500,
-                    color: SchooKeepColors.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Emma Rodriguez',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: SchooKeepColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      isRTL ? 'الصف الثالث · غرفة 204' : 'Grade 3 · Room 204',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: SchooKeepColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _curriculumSelector(isRTL),
-                    const SizedBox(height: 8),
-                    _identityBlock(isRTL),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Container(
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: Color(0xFFF1F5F9))),
-            ),
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
+            Row(
               children: [
-                _statusPill(isRTL ? 'التفويض الطبي' : 'Consent', true),
-                const SizedBox(width: 8),
-                _statusPill(isRTL ? 'المستندات مكتملة' : 'Docs Complete', true),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            isRTL ? 'تنبيهات طبية مهمة' : 'Medical Alerts',
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: SchooKeepColors.textSecondary,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final a in medicalAlerts)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEE2E2),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    a,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: SchooKeepColors.error,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statusPill(String label, bool complete) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: SchooKeepColors.greenChipBg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: SchooKeepColors.greenChipText,
-            ),
-          ),
-          if (complete) ...[
-            const SizedBox(width: 4),
-            const Icon(
-              LucideIcons.check,
-              size: 14,
-              color: SchooKeepColors.greenChipText,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _curriculumSelector(bool isRTL) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          isRTL ? 'المنهج الدراسي للمدرسة' : 'School Curriculum',
-          style: const TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            color: SchooKeepColors.textSecondary,
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 4),
-        SizedBox(
-          height: 36,
-          child: DropdownButtonFormField<String>(
-            initialValue: _curriculum,
-            isExpanded: true,
-            icon: const Icon(
-              LucideIcons.chevronDown,
-              size: 16,
-              color: SchooKeepColors.textSecondary,
-            ),
-            style: const TextStyle(
-              fontSize: 12,
-              color: SchooKeepColors.textPrimary,
-            ),
-            decoration: InputDecoration(
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 8,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: SchooKeepColors.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: SchooKeepColors.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: SchooKeepColors.primary),
-              ),
-            ),
-            items: [
-              for (final c in _curricula)
-                DropdownMenuItem(value: c, child: Text(c)),
-            ],
-            onChanged: (v) {
-              if (v == null) return;
-              setState(() => _curriculum = v);
-              _toast(
-                isRTL
-                    ? 'تم تحديث المنهج الدراسي بنجاح'
-                    : 'Curriculum updated successfully.',
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _identityBlock(bool isRTL) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFF1F5F9)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            isRTL ? 'رقم الهوية الوطنية' : 'National ID',
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: SchooKeepColors.textSecondary,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const Text(
-            '784-2016-1234567-1',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: SchooKeepColors.textPrimary,
-              fontFamily: 'monospace',
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            isRTL ? 'تاريخ الميلاد' : 'Date of Birth',
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: SchooKeepColors.textSecondary,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              const Text(
-                '19/05/2016',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: SchooKeepColors.textPrimary,
-                ),
-              ),
-              HijriDateChip(date: _dob),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  static final DateTime _dob = DateTime(2016, 5, 19);
-
-  Widget _insuranceCard(bool isRTL) {
-    return SchooKeepCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.only(bottom: 8),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
-            ),
-            child: Text(
-              isRTL ? 'التأمين الصحي السعودي' : 'Saudi Health Insurance',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: SchooKeepColors.textPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _insuranceField(
-                  isRTL ? 'شركة التأمين' : 'Insurer',
-                  'Daman Health',
-                ),
-              ),
-              Expanded(
-                child: _insuranceField(
-                  isRTL ? 'رقم وثيقة التأمين' : 'Policy Number',
-                  'DM-992384-01',
-                  mono: true,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _insuranceField(
-                  isRTL ? 'تاريخ انتهاء البطاقة' : 'Card Expiry',
-                  '12/2026',
-                  mono: true,
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isRTL ? 'حالة التغطية' : 'Coverage Status',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: SchooKeepColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: SchooKeepColors.greenChipBg,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            LucideIcons.check,
-                            size: 12,
-                            color: SchooKeepColors.greenChipText,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            isRTL ? 'نشط' : 'Active',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: SchooKeepColors.greenChipText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: SchooKeepColors.background,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: SchooKeepColors.border),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  LucideIcons.fileText,
-                  size: 16,
-                  color: SchooKeepColors.textSecondary,
-                ),
-                const SizedBox(width: 8),
+                NurseAvatar(s.initials, size: 56, photoUrl: s.photoUrl),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    isRTL
-                        ? 'بطاقة_التأمين_الصحية.pdf'
-                        : 'Health_Insurance_Card.pdf',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: SchooKeepColors.textPrimary,
-                    ),
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => _toast(
-                    isRTL
-                        ? 'جاري تحميل بطاقة التأمين...'
-                        : 'Downloading insurance card file...',
-                  ),
-                  child: Text(
-                    isRTL ? 'تحميل' : 'Download',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: SchooKeepColors.primary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(nurseName(context, s.name, s.nameAr), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                      if (s.classLabel.isNotEmpty)
+                        Text(context.tr(en: 'Class ${s.classLabel}', ar: 'الصف ${s.classLabel}'),
+                            style: const TextStyle(color: SchooKeepColors.textSecondary)),
+                    ],
                   ),
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
+            const Divider(height: 20),
+            NurseKeyValue(context.tr(en: 'Date of birth', ar: 'تاريخ الميلاد'), s.dateOfBirth == null ? null : nurseDate(DateTime.tryParse(s.dateOfBirth!))),
+            NurseKeyValue(context.tr(en: 'Blood type', ar: 'فصيلة الدم'), s.bloodType),
+            NurseKeyValue(context.tr(en: 'National number', ar: 'الرقم الوطني'), s.nationalId),
+            NurseKeyValue(context.tr(en: 'Health summary', ar: 'ملخص صحي'), s.medicalSummary),
+          ],
+        ),
+      );
 
-  Widget _insuranceField(String label, String value, {bool mono = false}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _quickActions(BuildContext context, Student s) {
+    Widget btn(IconData icon, String label, VoidCallback onTap, {Color color = SchooKeepColors.primary}) => Expanded(
+          child: SchooKeepCard(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            onTap: _busy ? null : onTap,
+            child: Column(
+              children: [
+                Icon(icon, color: color, size: 20),
+                const SizedBox(height: 4),
+                Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        );
+    final cubit = context.read<StudentProfileCubit>();
+    return Row(
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            color: SchooKeepColors.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: SchooKeepColors.textPrimary,
-            fontFamily: mono ? 'monospace' : null,
-          ),
-        ),
+        btn(LucideIcons.stethoscope, context.tr(en: 'Clinic visit', ar: 'زيارة عيادة'), () => context.push('/nurse/clinic/new-visit?student_id=${s.id}')),
+        const SizedBox(width: 6),
+        btn(LucideIcons.pill, context.tr(en: 'Medication', ar: 'دواء'), () async {
+          await context.push('/nurse/medications/add?student_id=${s.id}');
+          cubit.load(quiet: true);
+        }),
+        const SizedBox(width: 6),
+        btn(LucideIcons.doorOpen, context.tr(en: 'Send home', ar: 'انصراف مبكر'), () async {
+          if (await showEarlyDismissalSheet(context, s) && context.mounted) {
+            nurseSnack(context, context.tr(en: 'Early dismissal sent. The parents are notified.', ar: 'تم إرسال الانصراف المبكر وإشعار ولي الأمر.'));
+          }
+        }, color: SchooKeepColors.warning),
+        const SizedBox(width: 6),
+        btn(LucideIcons.shieldAlert, context.tr(en: 'Consent', ar: 'موافقة طارئة'),
+            () => context.push('/nurse/clinic/emergency-consent?student_id=${s.id}'),
+            color: SchooKeepColors.error),
       ],
     );
   }
 
-  Widget _tabBar(List<({String id, String label})> tabs) {
-    return Container(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: SchooKeepColors.border)),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [for (final t in tabs) _tab(t.id, t.label)]),
-      ),
+  // ---- Allergies ----
+
+  Widget _allergies(BuildContext context, Student s) {
+    final cubit = context.read<StudentProfileCubit>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NurseSectionTitle(
+          context.tr(en: 'Allergies', ar: 'الحساسية'),
+          count: s.allergens.length,
+          trailing: TextButton.icon(
+            icon: const Icon(LucideIcons.plus, size: 16),
+            label: Text(context.tr(en: 'Add', ar: 'إضافة')),
+            onPressed: _busy ? null : () => _addAllergen(context),
+          ),
+        ),
+        if (s.allergens.isEmpty) NurseEmpty(message: context.tr(en: 'No known allergies.', ar: 'لا توجد حساسية معروفة.')),
+        for (final a in s.allergens)
+          NurseTile(
+            accent: severityColor(a.severity),
+            leading: Icon(LucideIcons.alertTriangle, color: severityColor(a.severity)),
+            title: nurseName(context, a.allergen, a.allergenAr),
+            subtitle: [severityLabel(context, a.severity), if ((a.notes ?? '').isNotEmpty) a.notes!].join(' · '),
+            trailing: a.id == null
+                ? null
+                : IconButton(
+                    icon: const Icon(LucideIcons.trash2, size: 18, color: SchooKeepColors.error),
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            final ok = await nurseConfirm(
+                              context,
+                              title: context.tr(en: 'Remove allergy?', ar: 'حذف الحساسية؟'),
+                              message: nurseName(context, a.allergen, a.allergenAr),
+                              confirmColor: SchooKeepColors.error,
+                            );
+                            if (ok && context.mounted) {
+                              await _run(() => cubit.removeAllergen(a.id!), context.tr(en: 'Allergy removed.', ar: 'تم حذف الحساسية.'));
+                            }
+                          },
+                  ),
+          ),
+      ],
     );
   }
 
-  Widget _tab(String id, String label) {
-    final active = _activeTab == id;
-    return GestureDetector(
-      onTap: () => setState(() => _activeTab = id),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: active ? SchooKeepColors.primary : Colors.transparent,
-              width: 2,
-            ),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: active
-                ? SchooKeepColors.primary
-                : SchooKeepColors.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _tabContent(
-    bool isRTL,
-    List<_Visit> visits,
-    List<_Doc> documents,
-    List<_Screening> screenings,
-  ) {
-    switch (_activeTab) {
-      case 'visits':
-        return Column(
-          children: [
-            for (final v in visits) ...[
-              _visitCard(v),
-              const SizedBox(height: 12),
-            ],
-          ],
-        );
-      case 'documents':
-        return GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 1.4,
-          children: [for (final d in documents) _docCard(d, isRTL)],
-        );
-      case 'screenings':
-        return Column(
-          children: [
-            for (final s in screenings) ...[
-              _screeningCard(s),
-              const SizedBox(height: 12),
-            ],
-          ],
-        );
-      default:
-        return Column(
-          children: [
-            for (final m in _medicationsData) ...[
-              _medicationCard(m, isRTL),
-              const SizedBox(height: 12),
-            ],
-            _addMedicationButton(isRTL),
-          ],
-        );
-    }
-  }
-
-  Widget _medicationCard(_Medication med, bool isRTL) {
-    final (bg, fg) = _statusStyle(med.status);
-    return SchooKeepCard(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
+  Future<void> _addAllergen(BuildContext context) async {
+    final name = TextEditingController();
+    final nameAr = TextEditingController();
+    final notes = TextEditingController();
+    var severity = 'moderate';
+    final cubit = context.read<StudentProfileCubit>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text(ctx.tr(en: 'Add allergy', ar: 'إضافة حساسية')),
+          content: SingleChildScrollView(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  med.name,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: SchooKeepColors.textPrimary,
-                  ),
+                TextField(controller: name, onChanged: (_) => setState(() {}), decoration: nurseInput(ctx.tr(en: 'Allergy (English) *', ar: 'الحساسية (بالإنجليزية) *'))),
+                const SizedBox(height: 8),
+                TextField(controller: nameAr, decoration: nurseInput(ctx.tr(en: 'Allergy (Arabic)', ar: 'الحساسية (بالعربية)'))),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: severity,
+                  decoration: nurseInput(ctx.tr(en: 'Severity', ar: 'الشدة')),
+                  items: [
+                    for (final s in ['mild', 'moderate', 'severe', 'life_threatening'])
+                      DropdownMenuItem(value: s, child: Text(severityLabel(ctx, s))),
+                  ],
+                  onChanged: (v) => setState(() => severity = v ?? 'moderate'),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '${med.dose} • ${isRTL ? 'التالي' : 'Next'}: ${med.nextTime}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: SchooKeepColors.textSecondary,
-                  ),
-                ),
+                const SizedBox(height: 8),
+                TextField(controller: notes, decoration: nurseInput(ctx.tr(en: 'Notes (e.g. what to do)', ar: 'ملاحظات (مثل الإجراء المطلوب)'))),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          SchooKeepBadge(
-            label: _statusLabel(med.status, isRTL),
-            background: bg,
-            foreground: fg,
-            fontSize: 11,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _addMedicationButton(bool isRTL) {
-    return GestureDetector(
-      onTap: () => context.go('/nurse/medications/add/step1'),
-      child: Container(
-        width: double.infinity,
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: SchooKeepColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: SchooKeepColors.border),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              LucideIcons.plus,
-              size: 20,
-              color: SchooKeepColors.primary,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              isRTL ? 'إضافة دواء جديد للطالب' : 'Add medication',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: SchooKeepColors.primary,
-              ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(ctx.tr(en: 'Cancel', ar: 'إلغاء'))),
+            FilledButton(
+              onPressed: name.text.trim().isEmpty ? null : () => Navigator.of(ctx).pop(true),
+              child: Text(ctx.tr(en: 'Add', ar: 'إضافة')),
             ),
           ],
         ),
       ),
     );
+    if (ok == true && context.mounted) {
+      await _run(
+        () => cubit.addAllergen(
+          allergen: name.text.trim(),
+          allergenAr: nameAr.text.trim().isEmpty ? null : nameAr.text.trim(),
+          severity: severity,
+          notes: notes.text.trim().isEmpty ? null : notes.text.trim(),
+        ),
+        context.tr(en: 'Allergy added.', ar: 'تمت إضافة الحساسية.'),
+      );
+    }
+    name.dispose();
+    nameAr.dispose();
+    notes.dispose();
   }
 
-  Widget _visitCard(_Visit visit) {
-    return SchooKeepCard(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  // ---- Medications ----
+
+  Widget _medications(BuildContext context, StudentProfile p) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Text(
-                visit.date,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: SchooKeepColors.textPrimary,
+          NurseSectionTitle(context.tr(en: 'Medications', ar: 'الأدوية'), count: p.medications.length),
+          if (p.medications.isEmpty) NurseEmpty(message: context.tr(en: 'No medications.', ar: 'لا توجد أدوية.')),
+          for (final m in p.medications)
+            NurseTile(
+              leading: const Icon(LucideIcons.pill, color: SchooKeepColors.primary),
+              title: '${nurseName(context, m.name, m.nameAr)} ${m.dosage ?? ''}',
+              subtitle: medicationTimes(m),
+              trailing: MedicationStateChip(m),
+              onTap: () async {
+                await context.push('/nurse/medications/${m.id}');
+                if (context.mounted) context.read<StudentProfileCubit>().load(quiet: true);
+              },
+            ),
+        ],
+      );
+
+  // ---- Activity restrictions ----
+
+  Widget _restrictions(BuildContext context, StudentProfile p) {
+    final cubit = context.read<StudentProfileCubit>();
+    final active = p.restrictions.where((r) => r.active).toList();
+    final ended = p.restrictions.where((r) => !r.active).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NurseSectionTitle(
+          context.tr(en: 'Activity restrictions', ar: 'قيود النشاط'),
+          count: active.length,
+          trailing: TextButton.icon(
+            icon: const Icon(LucideIcons.plus, size: 16),
+            label: Text(context.tr(en: 'Add', ar: 'إضافة')),
+            onPressed: _busy ? null : () => _addRestriction(context),
+          ),
+        ),
+        if (active.isEmpty) NurseEmpty(message: context.tr(en: 'No active restrictions.', ar: 'لا توجد قيود فعّالة.')),
+        for (final r in active) _restrictionTile(context, r, onEnd: () async {
+          final ok = await nurseConfirm(
+            context,
+            title: context.tr(en: 'End restriction?', ar: 'إنهاء القيد؟'),
+            message: r.reason,
+          );
+          if (ok && context.mounted) {
+            await _run(() => cubit.endRestriction(r.id), context.tr(en: 'Restriction ended.', ar: 'تم إنهاء القيد.'));
+          }
+        }),
+        if (ended.isNotEmpty)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(context.tr(en: 'Ended (${ended.length})', ar: 'منتهية (${ended.length})'), style: const TextStyle(fontSize: 13)),
+            children: [for (final r in ended) _restrictionTile(context, r)],
+          ),
+      ],
+    );
+  }
+
+  Widget _restrictionTile(BuildContext context, ActivityRestriction r, {VoidCallback? onEnd}) => NurseTile(
+        leading: Icon(LucideIcons.activity, color: r.active ? SchooKeepColors.warning : SchooKeepColors.textSecondary),
+        title: '${restrictionTypeLabel(context, r.type)} · ${r.reason}',
+        subtitle: [
+          '${r.startsOn ?? ''}${r.endsOn == null ? '' : ' → ${r.endsOn}'}',
+          r.parentAcknowledgedAt != null
+              ? context.tr(en: 'Parent acknowledged ${nurseDate(r.parentAcknowledgedAt)}', ar: 'اطلع ولي الأمر ${nurseDate(r.parentAcknowledgedAt)}')
+              : context.tr(en: 'Parent has not acknowledged yet', ar: 'لم يطلع ولي الأمر بعد'),
+        ].join(' · '),
+        trailing: onEnd == null ? const SizedBox.shrink() : TextButton(onPressed: _busy ? null : onEnd, child: Text(context.tr(en: 'End', ar: 'إنهاء'))),
+      );
+
+  Future<void> _addRestriction(BuildContext context) async {
+    final reason = TextEditingController();
+    var type = 'sport';
+    var start = DateTime.now();
+    DateTime? end;
+    final cubit = context.read<StudentProfileCubit>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text(ctx.tr(en: 'New activity restriction', ar: 'قيد نشاط جديد')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: type,
+                  decoration: nurseInput(ctx.tr(en: 'Type', ar: 'النوع')),
+                  items: [for (final t in ['sport', 'outdoor', 'diet', 'other']) DropdownMenuItem(value: t, child: Text(restrictionTypeLabel(ctx, t)))],
+                  onChanged: (v) => setState(() => type = v ?? 'sport'),
                 ),
-              ),
-              if (visit.locked) ...[
-                const SizedBox(width: 8),
-                const Icon(
-                  LucideIcons.lock,
-                  size: 14,
-                  color: SchooKeepColors.textSecondary,
+                const SizedBox(height: 8),
+                TextField(
+                  controller: reason,
+                  maxLines: 2,
+                  onChanged: (_) => setState(() {}),
+                  decoration: nurseInput(ctx.tr(en: 'Reason (shared with the parent) *', ar: 'السبب (يُشارك مع ولي الأمر) *')),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          final d = await showDatePicker(context: ctx, initialDate: start, firstDate: DateTime(start.year - 1), lastDate: DateTime(start.year + 1));
+                          if (d != null) setState(() => start = d);
+                        },
+                        child: Text(ctx.tr(en: 'From ${nurseDate(start)}', ar: 'من ${nurseDate(start)}')),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          final d = await showDatePicker(context: ctx, initialDate: end ?? start, firstDate: start, lastDate: DateTime(start.year + 1));
+                          if (d != null) setState(() => end = d);
+                        },
+                        child: Text(end == null ? ctx.tr(en: 'Until (optional)', ar: 'حتى (اختياري)') : ctx.tr(en: 'To ${nurseDate(end)}', ar: 'إلى ${nurseDate(end)}')),
+                      ),
+                    ),
+                  ],
                 ),
               ],
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            visit.reason,
-            style: const TextStyle(
-              fontSize: 13,
-              color: SchooKeepColors.textSecondary,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            visit.nurse,
-            style: const TextStyle(
-              fontSize: 12,
-              color: SchooKeepColors.textSecondary,
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(ctx.tr(en: 'Cancel', ar: 'إلغاء'))),
+            FilledButton(
+              onPressed: reason.text.trim().isEmpty ? null : () => Navigator.of(ctx).pop(true),
+              child: Text(ctx.tr(en: 'Save', ar: 'حفظ')),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
+    );
+    if (ok == true && context.mounted) {
+      await _run(
+        () => cubit.addRestriction(
+          type: type,
+          reason: reason.text.trim(),
+          startsOn: nurseIsoDate(start),
+          endsOn: end == null ? null : nurseIsoDate(end!),
+        ),
+        context.tr(en: 'Restriction saved. The parents are notified.', ar: 'تم حفظ القيد وإشعار ولي الأمر.'),
+      );
+    }
+    reason.dispose();
+  }
+
+  // ---- Guardians and authorised persons ----
+
+  Widget _guardians(BuildContext context, Student s) {
+    final cubit = context.read<StudentProfileCubit>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NurseSectionTitle(context.tr(en: 'Parents with app access', ar: 'أولياء الأمور المرتبطون'), count: s.guardians.length),
+        if (s.guardians.isEmpty)
+          NurseEmpty(message: context.tr(en: 'No parent account is linked.', ar: 'لا يوجد حساب ولي أمر مرتبط.')),
+        for (final g in s.guardians)
+          NurseTile(
+            leading: NurseAvatar(g.name.isEmpty ? '?' : g.name.substring(0, 1), size: 36),
+            title: '${g.name}${g.isPrimary ? ' · ${context.tr(en: 'primary', ar: 'أساسي')}' : ''}',
+            subtitle: [if (g.relationship != null) g.relationship!, if (g.phone != null) g.phone!, if (g.email != null) g.email!].join(' · '),
+            trailing: IconButton(
+              tooltip: context.tr(en: 'Remove link', ar: 'إزالة الارتباط'),
+              icon: const Icon(LucideIcons.userX, size: 18, color: SchooKeepColors.error),
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      final ok = await nurseConfirm(
+                        context,
+                        title: context.tr(en: 'Remove this parent link?', ar: 'إزالة ارتباط ولي الأمر؟'),
+                        message: context.tr(
+                          en: '${g.name} will no longer see this student in the app.',
+                          ar: 'لن يرى ${g.name} هذا الطالب في التطبيق بعد الآن.',
+                        ),
+                        confirmColor: SchooKeepColors.error,
+                      );
+                      if (ok && context.mounted) {
+                        await _run(() => cubit.removeGuardian(g.id), context.tr(en: 'Link removed.', ar: 'تمت إزالة الارتباط.'));
+                      }
+                    },
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _docCard(_Doc doc, bool isRTL) {
-    final (bg, fg) = _statusStyle(doc.status);
-    return SchooKeepCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _authorized(BuildContext context, Student s) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: SchooKeepColors.background,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(
-              LucideIcons.fileText,
-              size: 24,
-              color: SchooKeepColors.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 12),
+          NurseSectionTitle(context.tr(en: 'Allowed to collect', ar: 'المفوضون بالاستلام'), count: s.authorizedPersons.length),
           Text(
-            doc.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: SchooKeepColors.textPrimary,
+            context.tr(en: 'Managed by the parents in their app.', ar: 'يديرها أولياء الأمور من تطبيقهم.'),
+            style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary),
+          ),
+          const SizedBox(height: 6),
+          if (s.authorizedPersons.isEmpty) NurseEmpty(message: context.tr(en: 'Nobody added yet.', ar: 'لم تتم إضافة أحد بعد.')),
+          for (final a in s.authorizedPersons)
+            NurseTile(
+              leading: NurseAvatar(a.initials, size: 36, photoUrl: a.photoUrl),
+              title: a.name,
+              subtitle: [if (a.relationship != null) a.relationship!, if (a.phone != null) a.phone!].join(' · '),
+              trailing: a.isActive
+                  ? NurseChip(context.tr(en: 'Active', ar: 'فعّال'), color: SchooKeepColors.accent)
+                  : NurseChip(context.tr(en: 'Inactive', ar: 'غير فعّال')),
             ),
-          ),
-          const SizedBox(height: 8),
-          SchooKeepBadge(
-            label: _statusLabel(doc.status, isRTL),
-            background: bg,
-            foreground: fg,
-            fontSize: 10,
-          ),
         ],
-      ),
-    );
-  }
+      );
 
-  Widget _screeningCard(_Screening screening) {
-    return SchooKeepCard(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _visits(BuildContext context, StudentProfile p) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Text(
-                screening.type,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: SchooKeepColors.textPrimary,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(
-                LucideIcons.lock,
-                size: 14,
-                color: SchooKeepColors.textSecondary,
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            screening.values,
-            style: const TextStyle(
-              fontSize: 13,
-              color: SchooKeepColors.textSecondary,
+          NurseSectionTitle(context.tr(en: 'Clinic visits', ar: 'زيارات العيادة'), count: p.visits.length),
+          if (p.visits.isEmpty) NurseEmpty(message: context.tr(en: 'No clinic visits.', ar: 'لا توجد زيارات.')),
+          for (final v in p.visits.take(10))
+            NurseTile(
+              leading: Icon(LucideIcons.stethoscope, color: v.isEmergency ? SchooKeepColors.error : SchooKeepColors.primary),
+              title: nurseName(context, v.reason, v.reasonAr),
+              subtitle: nurseDateTime(v.visitedAt?.toLocal()),
+              onTap: () => context.push('/nurse/clinic/visit/${v.id}'),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${screening.date} • ${screening.nurse}',
-            style: const TextStyle(
-              fontSize: 12,
-              color: SchooKeepColors.textSecondary,
-            ),
-          ),
         ],
-      ),
-    );
-  }
+      );
 }

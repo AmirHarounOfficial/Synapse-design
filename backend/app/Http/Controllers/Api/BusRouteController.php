@@ -149,8 +149,8 @@ class BusRouteController extends Controller
                 ['bus_route_id' => $busRoute->id, 'student_id' => $student->id]);
         }
         // A finished trip with children still on board is something the nurse must know.
+        $onBoard = $started ? [] : $this->stillOnBoard($busRoute);
         if (! $started) {
-            $onBoard = $this->stillOnBoard($busRoute);
             if ($onBoard !== []) {
                 Notify::send(Access::nurses($busRoute->school_id), 'bus_children_on_board',
                     ['Children still on the bus', "{$busRoute->name} finished with children not dropped off: ".implode(', ', $onBoard)],
@@ -159,7 +159,7 @@ class BusRouteController extends Controller
             }
         }
 
-        return new BusRouteResource($busRoute->load('driver'));
+        return (new BusRouteResource($busRoute->load('driver')))->additional(['still_on_board' => $onBoard]);
     }
 
     /** Names of students who boarded today but have no drop-off or handover after it. */

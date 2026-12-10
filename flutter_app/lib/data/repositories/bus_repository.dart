@@ -21,6 +21,10 @@ class BusRepository {
 
   Future<BusRoute> show(int id) async => BusRoute.fromJson(dataOf(await _api.dio.get('/bus-routes/$id')));
 
+  /// The route with the events of another day ([date] as `yyyy-MM-dd`).
+  Future<BusRoute> showOn(int id, String date) async =>
+      BusRoute.fromJson(dataOf(await _api.dio.get('/bus-routes/$id', queryParameters: {'date': date})));
+
   // ---- Driver ----
 
   Future<BusRoute> start(int id) async => BusRoute.fromJson(dataOf(await _api.dio.post('/bus-routes/$id/start')));

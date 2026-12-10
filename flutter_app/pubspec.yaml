@@ -32,7 +32,8 @@ dependencies:
   shared_preferences: ^2.3.4
 
   # Icons (matches lucide-react) & fonts (Inter)
-  lucide_icons: ^0.257.0
+  lucide_icons:
+    path: packages/lucide_icons   # patched copy, see packages/lucide_icons/lib/lucide_icons.dart
   google_fonts: ^6.2.1
 
   # SVG rendering for the Saudi Riyal symbol

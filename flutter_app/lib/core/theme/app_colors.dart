@@ -24,8 +24,6 @@ abstract final class SchooKeepColors {
   // Brand additions
   static const Color brandGreen = Color(0xFF006C35); // Brand green — primary identity color
   static const Color brandGreenLight = Color(0xFFE8F5E9); // Light green tint — backgrounds
-  static const Color physicianTeal = Color(0xFF0D9488); // Physician role color
-  static const Color halalGreen = Color(0xFF15803D); // Halal badge color
 
   // Common tints seen inline across screens
   static const Color amberBg = Color(0xFFFFFBEB);

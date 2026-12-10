@@ -41,9 +41,9 @@ class BiasIncident {
   factory BiasIncident.fromJson(Map<String, dynamic> j) => BiasIncident(
         id: (j['id'] as num).toInt(),
         studentId: (j['student_id'] as num).toInt(),
-        studentName: j['student_name'] as String? ?? 'Unknown Student',
+        studentName: j['student_name'] as String? ?? '',
         reporterRole: j['reporter_role'] as String? ?? 'teacher',
-        reporterName: j['reporter_name'] as String? ?? 'Staff Member',
+        reporterName: j['reporter_name'] as String? ?? '',
         location: j['location'] as String? ?? 'classroom',
         busRouteNumber: j['bus_route_number'] as String?,
         category: j['category'] as String? ?? 'verbal_slur',

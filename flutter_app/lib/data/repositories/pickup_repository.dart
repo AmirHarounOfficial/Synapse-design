@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../core/network/api_client.dart';
+import '../../core/localization/app_language.dart';
 import '../../core/network/api_error.dart';
 import '../../core/network/paginated.dart';
 import '../models/authorized_person.dart';
@@ -14,8 +15,9 @@ class PickupRepository {
 
   final ApiClient _api;
 
-  Future<Paginated<Pickup>> list({String? status, int? studentId, String? location, String? date}) async {
+  Future<Paginated<Pickup>> list({String? status, int? studentId, String? location, String? date, int page = 1}) async {
     final res = await _api.dio.get('/pickups', queryParameters: {
+      'page': page,
       if (status != null && status.isNotEmpty && status != 'all') 'status': status,
       'student_id': ?studentId,
       'location': ?location,
@@ -110,5 +112,7 @@ class PickupRepository {
   static bool isNotRecognized(Object e) => e is DioException && e.response?.statusCode == 404;
 
   static String messageFor(Object e) =>
-      isNotRecognized(e) ? 'QR code not recognised, or this person is no longer allowed.' : apiErrorMessage(e);
+      isNotRecognized(e)
+      ? AppLanguage.pick(en: 'QR code not recognised, or this person is no longer allowed.', ar: 'رمز QR غير معروف، أو لم يعد هذا الشخص مخوّلاً.')
+      : apiErrorMessage(e);
 }

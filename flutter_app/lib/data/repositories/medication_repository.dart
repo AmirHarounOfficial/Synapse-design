@@ -17,8 +17,9 @@ class MedicationRepository {
 
   final ApiClient _api;
 
-  Future<Paginated<Medication>> list({String? status, int? studentId, String? awaiting}) async {
+  Future<Paginated<Medication>> list({String? status, int? studentId, String? awaiting, int page = 1}) async {
     final res = await _api.dio.get('/medications', queryParameters: {
+      'page': page,
       if (status != null && status.isNotEmpty && status != 'all') 'status': status,
       'student_id': ?studentId,
       'awaiting': ?awaiting,
@@ -89,8 +90,9 @@ class MedicationRepository {
   /// Nurse: tells the parents the supply at school is running low.
   Future<void> notifyLowSupply(int id) => _api.dio.post('/medications/$id/notify-low-supply');
 
-  Future<Paginated<DoseAdministration>> doseAdministrations({String? date, int? studentId}) async {
+  Future<Paginated<DoseAdministration>> doseAdministrations({String? date, int? studentId, int page = 1}) async {
     final res = await _api.dio.get('/dose-administrations', queryParameters: {
+      'page': page,
       if (date != null && date.isNotEmpty) 'date': date,
       'student_id': ?studentId,
     });

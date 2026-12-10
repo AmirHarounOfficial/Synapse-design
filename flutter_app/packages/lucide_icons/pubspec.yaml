@@ -1,0 +1,15 @@
+name: lucide_icons
+description: Patched local copy of lucide_icons 0.257.0 (discontinued upstream) that compiles on Flutter 3.50.
+version: 0.257.0+jordan.1
+publish_to: none
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+  flutter: ">=3.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  fonts:
+    - family: Lucide
+      fonts:
+        - asset: assets/lucide.ttf
