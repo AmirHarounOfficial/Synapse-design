@@ -9,7 +9,11 @@ class EmergencyConsent {
     this.status,
     this.details,
     this.respondedAt,
+    this.studentName,
+    this.createdAt,
   });
+  final DateTime? createdAt;
+  final String? studentName;
 
   final int id;
   final int studentId;
@@ -33,6 +37,8 @@ class EmergencyConsent {
         status: j['status'] as String?,
         details: j['details'] as String?,
         respondedAt: _parseDate(j['responded_at']),
+        studentName: j['student_name'] as String?,
+        createdAt: DateTime.tryParse(j['created_at'] as String? ?? ''),
       );
 
   static DateTime? _parseDate(Object? v) {

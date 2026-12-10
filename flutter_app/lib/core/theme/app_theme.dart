@@ -38,18 +38,18 @@ abstract final class SchooKeepTheme {
         displayColor: SchooKeepColors.textPrimary,
       ),
       appBarTheme: base.appBarTheme.copyWith(
-        backgroundColor: SchooKeepColors.saudiGreen,
+        backgroundColor: SchooKeepColors.brandGreen,
         foregroundColor: Colors.white,
         centerTitle: true,
         elevation: 0,
       ),
       bottomNavigationBarTheme: base.bottomNavigationBarTheme.copyWith(
-        selectedItemColor: SchooKeepColors.saudiGreen,
+        selectedItemColor: SchooKeepColors.brandGreen,
         unselectedItemColor: SchooKeepColors.textSecondary,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: SchooKeepColors.saudiGreen,
+          backgroundColor: SchooKeepColors.brandGreen,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(SchooKeepTheme.radiusLg),

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 /// Exact design tokens ported from the React export (`src/tokens/colors.ts`).
-/// Updated for the Saudi market with KSA-optimized palette.
+/// SchooKeep palette.
 abstract final class SchooKeepColors {
-  // Saudi Primary Palette
-  static const Color primary = Color(0xFF006C35); // Saudi Green — CTAs, active states, primary identity
+  // Primary palette
+  static const Color primary = Color(0xFF006C35); // Brand green — CTAs, active states, primary identity
   static const Color secondary = Color(0xFF06B6D4); // Calm Cyan — secondary actions
   static const Color accent = Color(0xFF10B981); // Emerald Green — success, safe, confirmed
 
@@ -21,9 +21,9 @@ abstract final class SchooKeepColors {
   static const Color warning = Color(0xFFF59E0B); // Amber — warnings, pending states
   static const Color border = Color(0xFFE2E8F0); // Slate 200 — dividers, card borders
 
-  // Saudi additions
-  static const Color saudiGreen = Color(0xFF006C35); // Saudi flag green — primary identity color
-  static const Color saudiGreenLight = Color(0xFFE8F5E9); // Light green tint — backgrounds
+  // Brand additions
+  static const Color brandGreen = Color(0xFF006C35); // Brand green — primary identity color
+  static const Color brandGreenLight = Color(0xFFE8F5E9); // Light green tint — backgrounds
   static const Color physicianTeal = Color(0xFF0D9488); // Physician role color
   static const Color halalGreen = Color(0xFF15803D); // Halal badge color
 

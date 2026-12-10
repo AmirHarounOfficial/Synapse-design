@@ -3,8 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
-import '../../../core/auth/admin_session.dart';
-import '../../../core/config/dev_flags.dart';
+import '../../../core/auth/session.dart';
 import '../../../core/di/service_locator.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/localization/locale_cubit.dart';
@@ -65,31 +64,13 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     setState(() => _submitting = true);
-    final isAdminCreds = email.toLowerCase().contains('admin') ||
-        email.toLowerCase().contains('principal') ||
-        email.toLowerCase().contains('sys') ||
-        email.toLowerCase().contains('schookeep');
-    await AdminSession.setAdminMode(isAdminCreds);
     try {
       final user = await sl<AuthRepository>().login(email, password);
       if (!mounted) return;
-      final isAdminUser = user.role == 'admin' ||
-          user.role == 'principal' ||
-          user.role == 'vice_principal' ||
-          user.email.contains('admin');
-      await AdminSession.setAdminMode(isAdminUser);
-      if (!mounted) return;
-      // Real auth succeeded → go straight to the user's role home.
+      Session.signIn(user);
       context.go(user.homeRoute);
     } on AuthException catch (e) {
       if (!mounted) return;
-      // If the backend is unreachable, fall back to the demo 2FA flow so the
-      // UI is still explorable offline; otherwise surface the error inline.
-      // While testing (kDevBypassOtp) skip the OTP step entirely.
-      if (e.message.contains('server')) {
-        context.go(kDevBypassOtp ? '/biometric' : '/verify');
-        return;
-      }
       setState(() => _emailError = e.message);
     } finally {
       if (mounted) setState(() => _submitting = false);

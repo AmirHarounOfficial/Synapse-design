@@ -1,72 +1,54 @@
-import 'package:dio/dio.dart';
-
 import '../../core/network/api_client.dart';
+import '../../core/network/api_error.dart';
 import '../../core/network/paginated.dart';
 import '../models/chatbot.dart';
 
-/// Parent chatbot API (GET/POST /chatbot-conversations).
+/// The help assistant and parents' questions to the nurse.
+///
+/// The AI is called only through the server (`/chatbot/ask`), which holds the
+/// key and decides the role from the account. The app never holds an AI key.
 class ChatbotRepository {
   ChatbotRepository(this._api);
 
   final ApiClient _api;
 
-  /// GET /chatbot-conversations?status=  (paginated)
   Future<Paginated<ChatbotConversation>> list({String? status}) async {
-    final qp = <String, dynamic>{};
-    if (status != null && status.isNotEmpty) qp['status'] = status;
-    final res = await _api.dio.get('/chatbot-conversations', queryParameters: qp);
-    return Paginated.fromJson(
-        res.data as Map<String, dynamic>, ChatbotConversation.fromJson);
+    final res = await _api.dio.get('/chatbot-conversations', queryParameters: {
+      if (status != null && status.isNotEmpty) 'status': status,
+    });
+    return Paginated.fromJson(res.data as Map<String, dynamic>, ChatbotConversation.fromJson);
   }
 
-  /// GET /chatbot-conversations/{id}  (includes nested messages)
-  Future<ChatbotConversation> show(int id) async {
-    final res = await _api.dio.get('/chatbot-conversations/$id');
-    return ChatbotConversation.fromJson(
-        (res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
-  }
+  Future<ChatbotConversation> show(int id) async =>
+      ChatbotConversation.fromJson(dataOf(await _api.dio.get('/chatbot-conversations/$id')));
 
-  /// POST /chatbot-conversations/{id}/messages
-  Future<ChatbotMessage> postMessage(int conversationId, String body) async {
-    final res = await _api.dio
-        .post('/chatbot-conversations/$conversationId/messages', data: {'body': body});
-    return ChatbotMessage.fromJson(
-        (res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
-  }
+  /// Adds a message to a conversation; returns the updated conversation.
+  Future<ChatbotConversation> postMessage(int conversationId, String body) async => ChatbotConversation.fromJson(
+      dataOf(await _api.dio.post('/chatbot-conversations/$conversationId/messages', data: {'body': body})));
 
-  /// POST /chatbot-conversations
-  Future<ChatbotConversation> start({
-    required String subject,
-    required String body,
-  }) async {
+  /// Parent opens a question to the nurse.
+  Future<ChatbotConversation> start({required String subject, required String body, String? priority}) async {
     final res = await _api.dio.post('/chatbot-conversations', data: {
       'subject': subject,
       'body': body,
+      'priority': ?priority,
     });
-    return ChatbotConversation.fromJson(
-        (res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
+    return ChatbotConversation.fromJson(dataOf(res));
   }
 
-  /// Maps Dio failures to a friendly message for the UI.
-  static String messageFor(Object e) {
-    if (e is DioException) {
-      if (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout) {
-        return 'Cannot reach the server. Is the backend running?';
-      }
-      final status = e.response?.statusCode;
-      if (status == 401) return 'Your session expired. Please sign in again.';
-      if (status == 403) return 'You don\'t have access to this.';
-      if (status == 404) return 'This conversation could not be found.';
-      if (status == 422) {
-        final errors = e.response?.data is Map ? (e.response!.data as Map)['errors'] : null;
-        if (errors is Map && errors.isNotEmpty) {
-          final first = errors.values.first;
-          if (first is List && first.isNotEmpty) return first.first.toString();
-        }
-      }
-    }
-    return 'Something went wrong. Please try again.';
+  /// Nurse closes a conversation.
+  Future<ChatbotConversation> resolve(int id) async =>
+      ChatbotConversation.fromJson(dataOf(await _api.dio.post('/chatbot-conversations/$id/resolve')));
+
+  /// Asks the AI assistant. [history] items: `{'role': 'user'|'assistant', 'content': '…'}`.
+  Future<String> ask(String message, {List<Map<String, String>> history = const [], int? conversationId}) async {
+    final res = await _api.dio.post('/chatbot/ask', data: {
+      'message': message,
+      'history': history,
+      'conversation_id': ?conversationId,
+    });
+    return (res.data as Map<String, dynamic>)['reply'] as String? ?? '';
   }
+
+  static String messageFor(Object e) => apiErrorMessage(e);
 }

@@ -43,7 +43,7 @@ class NewClinicVisitCubit extends Cubit<NewClinicVisitState> {
     emit(const NewClinicVisitLoading());
     try {
       final me = await _auth.me();
-      final page = await _students.list(schoolId: me.schoolId);
+      final page = await _students.list();
       if (page.items.isEmpty) {
         emit(const NewClinicVisitError('No students available to log a visit for.'));
         return;
@@ -68,7 +68,6 @@ class NewClinicVisitCubit extends Cubit<NewClinicVisitState> {
     try {
       await _clinic.createVisit(
         studentId: current.student.id,
-        schoolId: current.schoolId,
         reason: reason,
         notes: notes,
         severity: severity,

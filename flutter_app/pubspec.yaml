@@ -60,4 +60,3 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icon.png
-    - assets/Saudi_Riyal_Symbol.svg

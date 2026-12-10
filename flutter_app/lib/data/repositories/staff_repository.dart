@@ -1,6 +1,5 @@
-import 'package:dio/dio.dart';
-
 import '../../core/network/api_client.dart';
+import '../../core/network/api_error.dart';
 import '../../core/network/paginated.dart';
 import '../models/staff.dart';
 
@@ -39,6 +38,7 @@ class StaffRepository {
       if (phone != null && phone.isNotEmpty) 'phone': phone,
       if (title != null && title.isNotEmpty) 'title': title,
     });
+    lastTemporaryPassword = (res.data as Map<String, dynamic>)['temporary_password'] as String?;
     return Staff.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
   }
 
@@ -61,32 +61,22 @@ class StaffRepository {
     return Staff.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
   }
 
+  /// The temporary password the server returned for a new account or a reset;
+  /// shown once to the nurse to hand over.
+  String? lastTemporaryPassword;
+
+  /// POST /staff/{id}/reset-password
+  Future<Staff> resetPassword(int id) async {
+    final res = await _api.dio.post('/staff/$id/reset-password');
+    lastTemporaryPassword = (res.data as Map<String, dynamic>)['temporary_password'] as String?;
+    return Staff.fromJson(dataOf(res));
+  }
+
   /// POST /staff/{id}/deactivate
   Future<Staff> deactivate(int id) async {
     final res = await _api.dio.post('/staff/$id/deactivate');
     return Staff.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
   }
 
-  /// Maps Dio failures to a friendly message for the UI.
-  static String messageFor(Object e) {
-    if (e is DioException) {
-      if (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout) {
-        return 'Cannot reach the server. Is the backend running?';
-      }
-      final status = e.response?.statusCode;
-      if (status == 401) return 'Your session expired. Please sign in again.';
-      if (status == 403) return 'You don\'t have access to this.';
-      if (status == 404) return 'This staff member could not be found.';
-      if (status == 422) {
-        final errors = e.response?.data is Map ? (e.response!.data as Map)['errors'] : null;
-        if (errors is Map && errors.isNotEmpty) {
-          final first = errors.values.first;
-          if (first is List && first.isNotEmpty) return first.first.toString();
-        }
-      }
-    }
-    return 'Something went wrong. Please try again.';
-  }
+  static String messageFor(Object e) => apiErrorMessage(e);
 }

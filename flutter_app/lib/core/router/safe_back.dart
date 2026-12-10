@@ -34,7 +34,6 @@ String _homeForLocation(String path) {
     ('/physician', '/physician/dashboard'),
     ('/vice-principal', '/vice-principal/home'),
     ('/bus', '/bus/route'),
-    ('/cafeteria', '/cafeteria/alerts'),
     ('/security', '/security/pickups'),
   ];
   for (final (prefix, home) in homes) {

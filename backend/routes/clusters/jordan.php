@@ -62,6 +62,7 @@ Route::middleware('role:nurse,parent,bus_driver')->group(function () {
     Route::get('bias-incidents', [BiasIncidentController::class, 'index']);
     Route::get('bias-incidents/{biasIncident}', [BiasIncidentController::class, 'show']);
     Route::post('bias-incidents', [BiasIncidentController::class, 'store']);
+    Route::post('chatbot/ask', [ChatbotController::class, 'askAi'])->middleware('throttle:20,1');
 });
 
 // ── Nurse and parent: health records ─────────────────────────────────────────
@@ -100,7 +101,6 @@ Route::middleware('role:parent')->group(function () {
     Route::post('authorized-persons/{person}/deactivate', [AuthorizedPersonController::class, 'deactivate']);
     Route::post('authorized-persons/{person}/new-code', [AuthorizedPersonController::class, 'regenerate']);
     Route::post('chatbot-conversations', [ChatbotController::class, 'store']);
-    Route::post('chatbot/ask', [ChatbotController::class, 'askAi'])->middleware('throttle:20,1');
 });
 
 // ── Nurse and bus driver: handing children over ──────────────────────────────

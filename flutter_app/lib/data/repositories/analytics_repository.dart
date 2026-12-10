@@ -1,6 +1,5 @@
-import 'package:dio/dio.dart';
-
 import '../../core/network/api_client.dart';
+import '../../core/network/api_error.dart';
 
 /// Analytics/reporting API. Endpoints return raw JSON objects, so these
 /// methods hand back decoded maps for the UI to read directly.
@@ -50,18 +49,5 @@ class AnalyticsRepository {
     return map;
   }
 
-  /// Maps Dio failures to a friendly message for the UI.
-  static String messageFor(Object e) {
-    if (e is DioException) {
-      if (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout) {
-        return 'Cannot reach the server. Is the backend running?';
-      }
-      final status = e.response?.statusCode;
-      if (status == 401) return 'Your session expired. Please sign in again.';
-      if (status == 403) return 'You don\'t have access to this.';
-    }
-    return 'Something went wrong. Please try again.';
-  }
+  static String messageFor(Object e) => apiErrorMessage(e);
 }

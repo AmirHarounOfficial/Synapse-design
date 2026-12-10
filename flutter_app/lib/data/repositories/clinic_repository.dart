@@ -1,6 +1,5 @@
-import 'package:dio/dio.dart';
-
 import '../../core/network/api_client.dart';
+import '../../core/network/api_error.dart';
 import '../../core/network/paginated.dart';
 import '../models/clinic_visit.dart';
 import '../models/emergency_consent.dart';
@@ -34,7 +33,6 @@ class ClinicRepository {
   /// by the backend when omitted.
   Future<ClinicVisit> createVisit({
     required int studentId,
-    required int schoolId,
     required String reason,
     String? notes,
     String? severity,
@@ -44,7 +42,6 @@ class ClinicRepository {
   }) async {
     final res = await _api.dio.post('/clinic-visits', data: {
       'student_id': studentId,
-      'school_id': schoolId,
       'reason': reason,
       if (notes != null && notes.isNotEmpty) 'notes': notes,
       if (severity != null && severity.isNotEmpty) 'severity': severity,
@@ -74,31 +71,24 @@ class ClinicRepository {
 
   /// POST /emergency-consents/{id}/respond  (parent-only). [status] is
   /// `approved` or `declined`.
+  /// Nurse asks the parents for consent to emergency care.
+  Future<EmergencyConsent> requestConsent({required int studentId, int? clinicVisitId, required String details}) async {
+    final res = await _api.dio.post('/emergency-consents', data: {
+      'student_id': studentId,
+      'clinic_visit_id': ?clinicVisitId,
+      'details': details,
+    });
+    return EmergencyConsent.fromJson(dataOf(res));
+  }
+
+  Future<ClinicVisit> updateVisit(int id, Map<String, dynamic> changes) async =>
+      ClinicVisit.fromJson(dataOf(await _api.dio.patch('/clinic-visits/$id', data: changes)));
+
+  /// Parent answers: approved | declined.
   Future<EmergencyConsent> respondConsent(int id, String status) async {
     final res = await _api.dio.post('/emergency-consents/$id/respond', data: {'status': status});
     return EmergencyConsent.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
   }
 
-  /// Maps Dio failures to a friendly message for the UI.
-  static String messageFor(Object e) {
-    if (e is DioException) {
-      if (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout) {
-        return 'Cannot reach the server. Is the backend running?';
-      }
-      final status = e.response?.statusCode;
-      if (status == 401) return 'Your session expired. Please sign in again.';
-      if (status == 403) return 'You don\'t have access to this.';
-      if (status == 422) {
-        final errors = e.response?.data is Map ? (e.response!.data as Map)['errors'] : null;
-        if (errors is Map && errors.isNotEmpty) {
-          final first = errors.values.first;
-          if (first is List && first.isNotEmpty) return first.first.toString();
-        }
-        return 'Please check the form and try again.';
-      }
-    }
-    return 'Something went wrong. Please try again.';
-  }
+  static String messageFor(Object e) => apiErrorMessage(e);
 }

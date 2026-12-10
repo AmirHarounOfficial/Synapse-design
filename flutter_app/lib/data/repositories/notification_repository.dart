@@ -1,6 +1,5 @@
-import 'package:dio/dio.dart';
-
 import '../../core/network/api_client.dart';
+import '../../core/network/api_error.dart';
 import '../../core/network/paginated.dart';
 import '../models/app_notification.dart';
 
@@ -23,18 +22,12 @@ class NotificationRepository {
     final res = await _api.dio.post('/notifications/$id/read');
     return AppNotification.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
   }
+  Future<void> markAllRead() => _api.dio.post('/notifications/read-all');
 
-  /// Maps Dio failures to a friendly message for the UI.
-  static String messageFor(Object e) {
-    if (e is DioException) {
-      if (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout) {
-        return 'Cannot reach the server. Is the backend running?';
-      }
-      if (e.response?.statusCode == 401) return 'Your session expired. Please sign in again.';
-      if (e.response?.statusCode == 403) return 'You don\'t have access to this.';
-    }
-    return 'Something went wrong. Please try again.';
+  Future<int> unreadCount() async {
+    final res = await _api.dio.get('/notifications/unread-count');
+    return ((res.data as Map<String, dynamic>)['count'] as num?)?.toInt() ?? 0;
   }
+
+  static String messageFor(Object e) => apiErrorMessage(e);
 }

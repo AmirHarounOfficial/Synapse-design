@@ -13,7 +13,11 @@ class Document {
     this.reviewedBy,
     this.reviewedAt,
     this.notes,
+    this.studentName,
+    this.createdAt,
   });
+  final DateTime? createdAt;
+  final String? studentName;
 
   final int id;
   final int studentId;
@@ -43,6 +47,8 @@ class Document {
         reviewedBy: (j['reviewed_by'] as num?)?.toInt(),
         reviewedAt: _parseDate(j['reviewed_at']),
         notes: j['notes'] as String?,
+        studentName: j['student_name'] as String?,
+        createdAt: DateTime.tryParse(j['created_at'] as String? ?? ''),
       );
 
   static DateTime? _parseDate(Object? v) {

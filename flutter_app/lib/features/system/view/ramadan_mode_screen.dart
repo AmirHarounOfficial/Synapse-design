@@ -145,7 +145,7 @@ class _RamadanModeScreenState extends State<RamadanModeScreen> {
                 const SizedBox(height: 2),
                 Text(
                   context.tr(en: 'Check medication dose timings', ar: 'تحقق من مواقيت جرعات الأدوية'),
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SchooKeepColors.saudiGreen),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: SchooKeepColors.brandGreen),
                 ),
               ],
             ),
@@ -278,7 +278,7 @@ class _RamadanModeScreenState extends State<RamadanModeScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(LucideIcons.alertCircle, size: 18, color: SchooKeepColors.saudiGreen),
+          const Icon(LucideIcons.alertCircle, size: 18, color: SchooKeepColors.brandGreen),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

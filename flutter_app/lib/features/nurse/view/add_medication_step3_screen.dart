@@ -126,8 +126,6 @@ class _AddMedicationStep3ScreenState extends State<AddMedicationStep3Screen> {
         studentId: studentId,
         name: _summaryMedicationName,
         dosage: _summaryDosage,
-        status: 'pending',
-        requiresPhysician: true,
       );
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(context.tr(en: 'Medication added successfully!', ar: 'تم إضافة الدواء بنجاح!'))));

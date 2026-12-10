@@ -13,7 +13,17 @@ class Message {
     this.parentMessageId,
     this.readAt,
     this.createdAt,
+    this.recipientType,
+    this.targetSector,
+    this.repliesCount = 0,
+    this.replies = const [],
   });
+  final List<Message> replies;
+  final int repliesCount;
+  /// all_parents | all_drivers | all_school | grade_<n>
+  final String? targetSector;
+  /// individual | sector | multi | nurses
+  final String? recipientType;
 
   final int id;
   final int schoolId;
@@ -43,6 +53,10 @@ class Message {
         parentMessageId: (j['parent_message_id'] as num?)?.toInt(),
         readAt: _parseDate(j['read_at']),
         createdAt: _parseDate(j['created_at']),
+        recipientType: j['recipient_type'] as String?,
+        targetSector: j['target_sector'] as String?,
+        repliesCount: (j['replies_count'] as num?)?.toInt() ?? 0,
+        replies: (j['replies'] as List? ?? const []).cast<Map<String, dynamic>>().map(Message.fromJson).toList(),
       );
 
   static DateTime? _parseDate(Object? v) {

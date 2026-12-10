@@ -52,14 +52,6 @@ class _ParentHomeDashboardView extends StatelessWidget {
         freeBadge: false,
       ),
       (
-        label: isRTL ? 'ميزانية الكافتيريا' : 'Cafeteria budget',
-        icon: LucideIcons.wallet,
-        color: const Color(0xFF10B981),
-        bg: const Color(0xFFD1FAE5),
-        route: '/parent/app/cafeteria-budget',
-        freeBadge: true,
-      ),
-      (
         label: isRTL ? 'الأشخاص المخولون' : 'Authorized Pickups',
         icon: LucideIcons.userCheck,
         color: const Color(0xFF6366F1),

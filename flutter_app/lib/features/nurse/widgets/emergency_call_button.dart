@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
-import '../../../core/constants/sa_tokens.dart';
+import '../../../core/constants/jo_tokens.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/app_colors.dart';
 
@@ -16,8 +16,8 @@ class EmergencyCallButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final isRTL = context.isRTL;
     final label = isRTL
-        ? 'طوارئ · اتصل بالإسعاف ${SaTokens.ambulanceNumber}'
-        : 'Emergency · Call Ambulance ${SaTokens.ambulanceNumber}';
+        ? 'طوارئ · اتصل بالطوارئ ${JoTokens.emergencyNumber}'
+        : 'Emergency · Call ${JoTokens.emergencyNumber}';
 
     final isDanger = variant == EmergencyCallVariant.danger;
     final bg = isDanger ? SchooKeepColors.error : SchooKeepColors.surface;
@@ -41,8 +41,8 @@ class EmergencyCallButton extends StatelessWidget {
               ..hideCurrentSnackBar()
               ..showSnackBar(SnackBar(
                 content: Text(isRTL
-                    ? 'اتصال بالطوارئ: جارٍ الاتصال بالإسعاف على الرقم ${SaTokens.ambulanceNumber}...'
-                    : 'Calling Emergency: Dialing Ambulance at ${SaTokens.ambulanceNumber}...'),
+                    ? 'اتصال بالطوارئ: جارٍ الاتصال بالرقم ${JoTokens.emergencyNumber}...'
+                    : 'Calling Emergency: Dialing ${JoTokens.emergencyNumber}...'),
               ));
           },
           child: Row(

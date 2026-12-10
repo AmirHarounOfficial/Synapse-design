@@ -95,7 +95,7 @@ class NurseDashboardCubit extends Cubit<DataState<NurseDashboardData>> {
       final pendingMeds = medsPage.items.where((m) => m.isPending).toList();
       // Physician approvals: medications that still need a physician sign-off.
       final pendingPhysician = medsPage.items
-          .where((m) => m.requiresPhysician && m.isPending)
+          .where((m) => m.awaitsNurse)
           .length;
 
       // Upcoming doses = today's administrations not yet given (newest first).

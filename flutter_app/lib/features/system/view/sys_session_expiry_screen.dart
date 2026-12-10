@@ -379,7 +379,7 @@ class _SysSessionExpiryScreenState extends State<SysSessionExpiryScreen> {
                   width: double.infinity,
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: SchooKeepColors.saudiGreen,
+                      backgroundColor: SchooKeepColors.brandGreen,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),

@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../../../core/auth/session.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../data/models/auth_user.dart';
@@ -28,7 +29,9 @@ class AuthRepository {
 
   Future<AuthUser> me() async {
     final res = await _api.dio.get('/auth/me');
-    return AuthUser.fromJson(res.data['user'] as Map<String, dynamic>);
+    final user = AuthUser.fromJson(res.data['user'] as Map<String, dynamic>);
+    Session.signIn(user);
+    return user;
   }
 
   Future<void> logout() async {
@@ -38,6 +41,64 @@ class AuthRepository {
       // Ignore network errors on logout; clear the token regardless.
     }
     await _api.clearToken();
+    Session.signOut();
+  }
+
+  /// Public: what an invitation code is for (school, child's first name).
+  Future<Map<String, dynamic>> verifyInvitation(String code) async {
+    try {
+      final res = await _api.dio.post('/auth/invitations/verify', data: {'code': code});
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw AuthException(_messageFor(e));
+    }
+  }
+
+  /// Public: creates the parent account with the code (or adds the child to an
+  /// existing parent account) and signs the parent in.
+  Future<AuthUser> acceptInvitation({
+    required String code,
+    required String name,
+    required String email,
+    required String password,
+    String? phone,
+    String? locale,
+  }) async {
+    try {
+      final res = await _api.dio.post('/auth/invitations/accept', data: {
+        'code': code,
+        'name': name,
+        'email': email,
+        'password': password,
+        'phone': ?phone,
+        'locale': ?locale,
+      });
+      await _api.setToken(res.data['token'] as String);
+      final user = AuthUser.fromJson(res.data['user'] as Map<String, dynamic>);
+      Session.signIn(user);
+      return user;
+    } on DioException catch (e) {
+      throw AuthException(_messageFor(e));
+    }
+  }
+
+  Future<AuthUser> updateMe({String? name, String? phone, String? locale}) async {
+    final res = await _api.dio.patch('/auth/me', data: {'name': ?name, 'phone': ?phone, 'locale': ?locale});
+    final user = AuthUser.fromJson(res.data['user'] as Map<String, dynamic>);
+    Session.signIn(user);
+    return user;
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    try {
+      await _api.dio.post('/auth/password', data: {
+        'current_password': current,
+        'password': next,
+        'password_confirmation': next,
+      });
+    } on DioException catch (e) {
+      throw AuthException(_messageFor(e));
+    }
   }
 
   String _messageFor(DioException e) {
@@ -48,7 +109,8 @@ class AuthRepository {
         final first = errors.values.first;
         if (first is List && first.isNotEmpty) return first.first.toString();
       }
-      return 'Invalid email or password';
+      final message = e.response?.data is Map ? e.response!.data['message'] : null;
+      return message is String && message.isNotEmpty ? message : 'Invalid email or password';
     }
     if (e.type == DioExceptionType.connectionError ||
         e.type == DioExceptionType.connectionTimeout) {

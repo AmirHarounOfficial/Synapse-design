@@ -26,7 +26,6 @@ import 'view/nurse_notifications_screen.dart';
 import 'view/nurse_reports_screen.dart';
 import 'view/nurse_settings_screen.dart';
 import 'view/report_preview_screen.dart';
-import 'view/send_cafeteria_alert_screen.dart';
 import 'view/student_health_profile_screen.dart';
 import 'view/student_search_screen.dart';
 import 'view/student_inventory_directory_screen.dart';
@@ -149,10 +148,6 @@ final List<RouteBase> nurseRoutes = [
         path: '/nurse/documents/review/:id',
         builder: (c, s) =>
             DocumentViewerScreen(id: s.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: '/nurse/cafeteria-alert',
-        builder: (c, s) => const SendCafeteriaAlertScreen(),
       ),
       GoRoute(
         path: '/nurse/reports',

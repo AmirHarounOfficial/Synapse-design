@@ -101,9 +101,6 @@ class _BusBiasReportScreenState extends State<BusBiasReportScreen> {
     try {
       await _biasRepo.create(
         studentId: _selectedStudent!.id,
-        studentName: _selectedStudent!.name,
-        reporterRole: 'bus_driver',
-        reporterName: 'Robert Vance (Bus Driver)',
         location: 'bus',
         busRouteNumber: _routeController.text.trim(),
         category: _selectedCategory,

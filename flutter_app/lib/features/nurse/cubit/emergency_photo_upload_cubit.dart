@@ -45,7 +45,7 @@ class EmergencyPhotoUploadCubit extends Cubit<EmergencyPhotoUploadState> {
     emit(const EmergencyUploadLoading());
     try {
       final me = await _auth.me();
-      final page = await _students.list(schoolId: me.schoolId);
+      final page = await _students.list();
       if (page.items.isEmpty) {
         emit(const EmergencyUploadError('No students available to file an emergency report for.'));
         return;
@@ -77,7 +77,6 @@ class EmergencyPhotoUploadCubit extends Cubit<EmergencyPhotoUploadState> {
       }
       await _clinic.createVisit(
         studentId: current.student.id,
-        schoolId: current.schoolId,
         reason: 'Emergency — $location',
         notes: description,
         severity: severity,

@@ -13,7 +13,11 @@ class ClinicVisit {
     this.visitedAt,
     this.outcome,
     this.photoUrl,
+    this.studentName,
+    this.studentNameAr,
   });
+  final String? studentNameAr;
+  final String? studentName;
 
   final int id;
   final int studentId;
@@ -41,6 +45,8 @@ class ClinicVisit {
         visitedAt: _parseDate(j['visited_at']),
         outcome: j['outcome'] as String?,
         photoUrl: j['photo_url'] as String?,
+        studentName: j['student_name'] as String?,
+        studentNameAr: j['student_name_ar'] as String?,
       );
 
   static DateTime? _parseDate(Object? v) {

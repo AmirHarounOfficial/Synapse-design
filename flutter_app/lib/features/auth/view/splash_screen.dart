@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/di/service_locator.dart';
 import '../../../core/theme/app_colors.dart';
 import '../data/auth_repository.dart';
+import '../../../core/auth/session.dart';
 
 /// Ported from `Splash.tsx`. Centered wordmark + tagline + three pulsing dots.
 /// Also acts as the startup session guard: if a saved token validates against
@@ -37,6 +38,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     }
     try {
       final user = await auth.me();
+      Session.signIn(user);
       await minDelay;
       if (mounted) context.go(user.homeRoute);
     } catch (_) {

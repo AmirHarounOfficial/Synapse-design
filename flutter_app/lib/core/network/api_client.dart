@@ -1,8 +1,10 @@
-// ignore_for_file: avoid_print
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Thin Dio wrapper for the SchooKeep Laravel API with real-time terminal stdout logging.
+import '../auth/session.dart';
+
+/// Thin Dio wrapper for the SchooKeep Jordan API.
 class ApiClient {
   ApiClient(this._prefs) {
     _dio = Dio(
@@ -20,25 +22,16 @@ class ApiClient {
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
-          // Use print so Flutter Web stdout forwards directly to terminal
-          print('🌐 [API REQUEST] ${options.method} ${options.uri}');
-          if (options.data != null) {
-            print('   Payload: ${options.data}');
-          }
+          // Log only the method and path in debug builds; never bodies (they hold passwords and health data).
+          if (kDebugMode) debugPrint('API ${options.method} ${options.uri.path}');
           handler.next(options);
         },
-        onResponse: (response, handler) {
-          print('✅ [API RESPONSE ${response.statusCode}] ${response.requestOptions.method} ${response.requestOptions.uri}');
-          handler.next(response);
-        },
+        onResponse: (response, handler) => handler.next(response),
         onError: (e, handler) {
-          print('❌ [API ERROR ${e.response?.statusCode}] ${e.requestOptions.method} ${e.requestOptions.uri}');
-          print('   Details: ${e.message}');
-          if (e.response?.data != null) {
-            print('   Response Data: ${e.response?.data}');
-          }
+          if (kDebugMode) debugPrint('API error ${e.response?.statusCode} ${e.requestOptions.uri.path}');
           if (e.response?.statusCode == 401) {
             _prefs.remove(_tokenKey);
+            Session.signOut();
           }
           handler.next(e);
         },
@@ -49,7 +42,9 @@ class ApiClient {
   static const String _tokenKey = 'schookeep_token';
   static const String _baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://api.schookeep.com/api',
+    // The Jordan server. Release builds must pass --dart-define=API_BASE_URL=…;
+    // the default is a local development server, never the Saudi production API.
+    defaultValue: 'http://127.0.0.1:8000/api',
   );
 
   final SharedPreferences _prefs;

@@ -1,139 +1,119 @@
-import 'package:dio/dio.dart';
-
 import '../../core/network/api_client.dart';
+import '../../core/network/api_error.dart';
 import '../../core/network/paginated.dart';
 import '../models/dose_administration.dart';
 import '../models/medication.dart';
 
-/// Medications API. Reads are open to authenticated staff; physician approval
-/// (approve/decline) is role-scoped to physicians and dose logging to nurses on
-/// the backend (see `routes/clusters/medications.php`).
+/// Medications.
+///
+/// Who does what (the server checks the same rules):
+/// - parent: adds a medication for their child, approves it ([authorize]) with
+///   the prescription, pauses ([suspend]) or restarts ([resume]) it, declines
+///   one the nurse added;
+/// - nurse: adds, edits, approves after checking the prescription, declines,
+///   pauses, logs doses, warns the parent about low supply.
 class MedicationRepository {
   MedicationRepository(this._api);
 
   final ApiClient _api;
 
-  /// GET /medications?status=&student_id=  (paginated)
-  Future<Paginated<Medication>> list({String? status, int? studentId}) async {
-    final qp = <String, dynamic>{};
-    if (status != null && status.isNotEmpty && status != 'all') qp['status'] = status;
-    if (studentId != null) qp['student_id'] = studentId;
-    final res = await _api.dio.get('/medications', queryParameters: qp);
+  Future<Paginated<Medication>> list({String? status, int? studentId, String? awaiting}) async {
+    final res = await _api.dio.get('/medications', queryParameters: {
+      if (status != null && status.isNotEmpty && status != 'all') 'status': status,
+      'student_id': ?studentId,
+      'awaiting': ?awaiting,
+    });
     return Paginated.fromJson(res.data as Map<String, dynamic>, Medication.fromJson);
   }
 
-  /// GET /students/{student}/medications  (non-paginated collection)
   Future<List<Medication>> forStudent(int studentId) async {
     final res = await _api.dio.get('/students/$studentId/medications');
-    final data = ((res.data as Map<String, dynamic>)['data'] as List? ?? const [])
-        .cast<Map<String, dynamic>>();
-    return data.map(Medication.fromJson).toList();
+    return ((res.data as Map<String, dynamic>)['data'] as List).cast<Map<String, dynamic>>().map(Medication.fromJson).toList();
   }
 
-  /// GET /medications/{id}
-  Future<Medication> show(int id) async {
-    final res = await _api.dio.get('/medications/$id');
-    return Medication.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
-  }
+  Future<Medication> show(int id) async => Medication.fromJson(dataOf(await _api.dio.get('/medications/$id')));
 
-  /// POST /medications
+  /// [doses] items: `{'scheduled_time': 'HH:mm', 'label': 'Morning'}`.
   Future<Medication> create({
     required int studentId,
     required String name,
     required String dosage,
+    String? nameAr,
     String? route,
     String? instructions,
-    String? status,
     String? prescribedBy,
-    bool? requiresPhysician,
     int? supplyCount,
     int? lowSupplyThreshold,
     String? startDate,
     String? endDate,
-    bool? isHalalSensitive,
+    int? prescriptionDocumentId,
+    List<Map<String, dynamic>>? doses,
   }) async {
-    final body = <String, dynamic>{
+    final res = await _api.dio.post('/medications', data: {
       'student_id': studentId,
       'name': name,
       'dosage': dosage,
+      'name_ar': ?nameAr,
       'route': ?route,
       'instructions': ?instructions,
-      'status': ?status,
       'prescribed_by': ?prescribedBy,
-      'requires_physician': ?requiresPhysician,
       'supply_count': ?supplyCount,
       'low_supply_threshold': ?lowSupplyThreshold,
       'start_date': ?startDate,
       'end_date': ?endDate,
-      'is_halal_sensitive': ?isHalalSensitive,
-    };
-    final res = await _api.dio.post('/medications', data: body);
-    return Medication.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
+      'prescription_document_id': ?prescriptionDocumentId,
+      'doses': ?doses,
+    });
+    return Medication.fromJson(dataOf(res));
   }
 
-  /// POST /medications/{id}/approve  (physician only)
-  Future<Medication> approve(int id) async {
-    final res = await _api.dio.post('/medications/$id/approve');
-    return Medication.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
-  }
+  /// Nurse. Changing the treatment sends it back to the parent for approval.
+  Future<Medication> update(int id, Map<String, dynamic> changes) async =>
+      Medication.fromJson(dataOf(await _api.dio.patch('/medications/$id', data: changes)));
 
-  /// POST /medications/{id}/decline  (physician only)
-  Future<Medication> decline(int id) async {
-    final res = await _api.dio.post('/medications/$id/decline');
-    return Medication.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
-  }
+  /// Parent approves the medication (optionally attaching the prescription).
+  Future<Medication> authorize(int id, {int? prescriptionDocumentId}) async => Medication.fromJson(
+      dataOf(await _api.dio.post('/medications/$id/authorize', data: {'prescription_document_id': ?prescriptionDocumentId})));
 
-  /// GET /dose-administrations?date=&student_id=  (paginated)
+  /// Nurse approves after checking the parent's approval and the prescription.
+  Future<Medication> approve(int id) async => Medication.fromJson(dataOf(await _api.dio.post('/medications/$id/approve')));
+
+  Future<Medication> decline(int id, String reason) async =>
+      Medication.fromJson(dataOf(await _api.dio.post('/medications/$id/decline', data: {'reason': reason})));
+
+  Future<Medication> suspend(int id, String reason) async =>
+      Medication.fromJson(dataOf(await _api.dio.post('/medications/$id/suspend', data: {'reason': reason})));
+
+  Future<Medication> resume(int id) async => Medication.fromJson(dataOf(await _api.dio.post('/medications/$id/resume')));
+
+  /// Nurse: tells the parents the supply at school is running low.
+  Future<void> notifyLowSupply(int id) => _api.dio.post('/medications/$id/notify-low-supply');
+
   Future<Paginated<DoseAdministration>> doseAdministrations({String? date, int? studentId}) async {
-    final qp = <String, dynamic>{};
-    if (date != null && date.isNotEmpty) qp['date'] = date;
-    if (studentId != null) qp['student_id'] = studentId;
-    final res = await _api.dio.get('/dose-administrations', queryParameters: qp);
+    final res = await _api.dio.get('/dose-administrations', queryParameters: {
+      if (date != null && date.isNotEmpty) 'date': date,
+      'student_id': ?studentId,
+    });
     return Paginated.fromJson(res.data as Map<String, dynamic>, DoseAdministration.fromJson);
   }
 
-  /// POST /dose-administrations — log a dose  (nurse only)
+  /// Nurse logs a dose: given | missed | refused | conflict.
   Future<DoseAdministration> logDose({
     required int medicationId,
     required int studentId,
-    required String status, // given|missed|refused|conflict|pending
+    required String status,
     String? scheduledFor,
     String? notes,
   }) async {
-    final body = <String, dynamic>{
+    final res = await _api.dio.post('/dose-administrations', data: {
       'medication_id': medicationId,
       'student_id': studentId,
       'status': status,
       'scheduled_for': ?scheduledFor,
       'notes': ?notes,
-    };
-    final res = await _api.dio.post('/dose-administrations', data: body);
-    return DoseAdministration.fromJson(
-        (res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
+    });
+    return DoseAdministration.fromJson(dataOf(res));
   }
 
-  /// Maps Dio failures to a friendly message for the UI.
-  static String messageFor(Object e) {
-    if (e is DioException) {
-      if (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout) {
-        return 'Cannot reach the server. Is the backend running?';
-      }
-      final status = e.response?.statusCode;
-      if (status == 401) return 'Your session expired. Please sign in again.';
-      if (status == 403) return 'You don\'t have access to this.';
-      if (status == 422) {
-        final errors = e.response?.data is Map<String, dynamic>
-            ? (e.response!.data as Map<String, dynamic>)['errors']
-            : null;
-        if (errors is Map && errors.isNotEmpty) {
-          final first = errors.values.first;
-          if (first is List && first.isNotEmpty) return first.first.toString();
-        }
-        return 'Please check the form and try again.';
-      }
-    }
-    return 'Something went wrong. Please try again.';
-  }
+  static String messageFor(Object e) => apiErrorMessage(e);
 }

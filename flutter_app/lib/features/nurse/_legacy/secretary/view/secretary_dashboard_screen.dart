@@ -377,7 +377,7 @@ class _HasanaSyncWidgetState extends State<_HasanaSyncWidget> {
                     height: 20,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: SchooKeepColors.saudiGreen,
+                      color: SchooKeepColors.brandGreen,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: const Text('MOH KSA',
