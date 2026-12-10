@@ -58,8 +58,18 @@ class MessageController extends Controller
         $user = $request->user();
         $query = $this->visible($user)->whereNull('parent_message_id')->withCount('replies');
 
+        $query->with(['reads' => fn ($r) => $r->where('user_id', $user->id)]);
         if ($request->filled('status')) {
-            $query->where('status', $request->string('status'));
+            $status = $request->string('status')->toString();
+            if (in_array($status, ['read', 'unread'], true)) {
+                // Group messages use the person's own read state.
+                $query->where(fn ($q) => $q
+                    ->where(fn ($own) => $own->whereNotIn('recipient_type', ['sector', 'multi'])->where('status', $status))
+                    ->orWhere(fn ($group) => $group->whereIn('recipient_type', ['sector', 'multi'])
+                        ->{$status === 'read' ? 'whereHas' : 'whereDoesntHave'}('reads', fn ($r) => $r->where('user_id', $user->id))));
+            } else {
+                $query->where('status', $status);
+            }
         }
         if ($request->filled('category')) {
             $query->where('category', $request->string('category'));
@@ -163,8 +173,13 @@ class MessageController extends Controller
         $user = $request->user();
         abort_unless($this->visible($user)->whereKey($message->id)->exists(), 404);
         if ($message->sender_id !== $user->id) {
-            $message->update(['status' => $message->status === 'replied' ? 'replied' : 'read', 'read_at' => now()]);
+            if ($message->isShared()) {
+                $message->reads()->firstOrCreate(['user_id' => $user->id], ['read_at' => now()]);
+            } else {
+                $message->update(['status' => $message->status === 'replied' ? 'replied' : 'read', 'read_at' => now()]);
+            }
         }
+        $message->load(['reads' => fn ($r) => $r->where('user_id', $user->id)]);
 
         return new MessageResource($message);
     }

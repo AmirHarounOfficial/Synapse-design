@@ -1,206 +1,158 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../../core/di/service_locator.dart';
 import '../../../core/localization/l10n_ext.dart';
-import '../../../core/network/data_state.dart';
+import '../../../core/router/safe_back.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../data/models/app_notification.dart';
 import '../../../data/repositories/notification_repository.dart';
-import '../cubit/parent_notifications_cubit.dart';
+import '../widgets/load_cubit.dart';
+import '../widgets/parent_ui.dart';
 
-/// Legacy `/parent` portal "Alerts" tab. Wired to `GET /notifications`; tapping
-/// an unread notification marks it read (`POST /notifications/{id}/read`).
+/// Where a notification leads in the parent app, from its type and data.
+String? notificationRoute(AppNotification n) {
+  final type = n.type ?? '';
+  final medId = n.data['medication_id'];
+  if (type.startsWith('medication') || type.startsWith('dose')) {
+    return medId is num ? '/parent/app/medications/${medId.toInt()}' : '/parent/app/medications';
+  }
+  if (type.startsWith('emergency_consent')) return '/parent/app/health?tab=consents';
+  if (type.startsWith('activity_restriction')) return '/parent/app/health?tab=restrictions';
+  if (type.startsWith('early_dismissal')) return '/parent/app/health?tab=dismissals';
+  if (type.startsWith('document')) return '/parent/app/health?tab=documents';
+  if (type.startsWith('clinic') || type.startsWith('emergency')) return '/parent/app/health?tab=visits';
+  if (type.startsWith('home_dose')) return '/parent/app/report-home-dose';
+  if (type.startsWith('bus')) return '/parent/app/bus';
+  if (type.startsWith('pickup') || type.startsWith('authorized_person')) return '/parent/app/pickups';
+  if (type.startsWith('concern')) return '/parent/app/concerns';
+  if (type.startsWith('chat')) {
+    final id = n.data['conversation_id'];
+    return id is num ? '/parent/app/chat/questions/${id.toInt()}' : '/parent/app/chat';
+  }
+  if (type.startsWith('message')) {
+    final id = n.data['message_id'];
+    return id is num ? '/parent/app/chat/messages/${id.toInt()}' : '/parent/app/chat';
+  }
+  return null;
+}
+
+IconData _icon(String? type) {
+  final t = type ?? '';
+  if (t.startsWith('medication') || t.startsWith('dose') || t.startsWith('home_dose')) return LucideIcons.pill;
+  if (t.startsWith('emergency')) return LucideIcons.siren;
+  if (t.startsWith('bus')) return LucideIcons.bus;
+  if (t.startsWith('pickup') || t.startsWith('authorized')) return LucideIcons.qrCode;
+  if (t.startsWith('document')) return LucideIcons.fileText;
+  if (t.startsWith('early_dismissal')) return LucideIcons.logOut;
+  if (t.startsWith('activity')) return LucideIcons.activity;
+  if (t.startsWith('message') || t.startsWith('chat')) return LucideIcons.messageCircle;
+  if (t.startsWith('concern')) return LucideIcons.shieldAlert;
+  if (t.startsWith('weather')) return LucideIcons.cloudSun;
+  return LucideIcons.bell;
+}
+
+/// `/parent/app/notifications`: notifications with mark read / all read.
 class ParentNotificationsScreen extends StatelessWidget {
   const ParentNotificationsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => ParentNotificationsCubit(sl<NotificationRepository>()),
-      child: const _ParentNotificationsView(),
-    );
-  }
-}
-
-class _ParentNotificationsView extends StatelessWidget {
-  const _ParentNotificationsView();
-
-  @override
-  Widget build(BuildContext context) {
-    final isRTL = context.isRTL;
-    return SchooKeepScaffold(
-      reserveBottomNav: true,
-      appBar: SchooKeepAppBar(
-        title: isRTL ? 'الإشعارات' : 'Notifications',
-      ),
-      body: BlocBuilder<ParentNotificationsCubit, DataState<List<AppNotification>>>(
-        builder: (context, state) {
-          return switch (state) {
-            DataLoading() => const Padding(
-                padding: EdgeInsets.all(48),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            DataError(:final message) => _errorView(context, message, isRTL),
-            DataLoaded(:final data) => _content(context, data, isRTL),
-          };
+    final repo = sl<NotificationRepository>();
+    return ParentPage(
+      title: context.tr(en: 'Notifications', ar: 'الإشعارات'),
+      onBack: () => context.safeBack('/parent/app/home'),
+      body: LoadView<List<AppNotification>>(
+        load: () async => (await repo.list()).items,
+        isEmpty: (l) => l.isEmpty,
+        empty: EmptyState(
+          icon: LucideIcons.bellOff,
+          title: context.tr(en: 'No notifications', ar: 'لا توجد إشعارات'),
+          message: context.tr(
+            en: 'You are told here when the nurse needs your answer, a dose is given or the bus picks up your child.',
+            ar: 'تصلك هنا الإشعارات عندما تحتاج الممرضة ردك أو تُعطى جرعة أو تقلّ الحافلة طفلك.',
+          ),
+        ),
+        builder: (context, items, reload) {
+          final unread = items.where((n) => n.isUnread).length;
+          return RefreshIndicator(
+            onRefresh: reload,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
+              children: [
+                if (unread > 0)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        await runAction(context, repo.markAllRead);
+                        await reload();
+                      },
+                      icon: const Icon(LucideIcons.checkCheck, size: 16),
+                      label: Text(context.tr(en: 'Mark all as read ($unread)', ar: 'تعليم الكل كمقروء ($unread)')),
+                    ),
+                  ),
+                for (final n in items)
+                  SchooKeepCard(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    color: n.isUnread ? SchooKeepColors.brandGreenLight : SchooKeepColors.surface,
+                    onTap: () async {
+                      if (n.isUnread) {
+                        try {
+                          await repo.markRead(n.id);
+                        } catch (_) {
+                          // Opening still works if marking fails.
+                        }
+                      }
+                      final studentId = n.data['student_id'];
+                      if (studentId is num && ParentChildren.byId(studentId.toInt()) != null) {
+                        ParentChildren.select(studentId.toInt());
+                      }
+                      final route = notificationRoute(n);
+                      if (!context.mounted) return;
+                      if (route != null) {
+                        await context.push(route);
+                      }
+                      await reload();
+                    },
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(_icon(n.type), size: 20, color: n.isUnread ? SchooKeepColors.primary : SchooKeepColors.textSecondary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(n.title ?? '',
+                                  style: TextStyle(fontWeight: n.isUnread ? FontWeight.w800 : FontWeight.w600)),
+                              if (n.body?.isNotEmpty ?? false) Text(n.body!, style: const TextStyle(fontSize: 13)),
+                              const SizedBox(height: 4),
+                              Text(fmtDateTime(n.createdAt),
+                                  style: const TextStyle(fontSize: 11, color: SchooKeepColors.textSecondary)),
+                            ],
+                          ),
+                        ),
+                        if (n.isUnread)
+                          IconButton(
+                            tooltip: context.tr(en: 'Mark as read', ar: 'تعليم كمقروء'),
+                            onPressed: () async {
+                              await runAction(context, () => repo.markRead(n.id));
+                              await reload();
+                            },
+                            icon: const Icon(LucideIcons.check, size: 18),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          );
         },
       ),
     );
-  }
-
-  Widget _errorView(BuildContext context, String message, bool isRTL) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(LucideIcons.wifiOff, size: 36, color: SchooKeepColors.textSecondary),
-            const SizedBox(height: 12),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: SchooKeepColors.textSecondary)),
-            const SizedBox(height: 16),
-            SchooKeepButton(
-              label: isRTL ? 'إعادة المحاولة' : 'Retry',
-              fullWidth: false,
-              onPressed: () => context.read<ParentNotificationsCubit>().load(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _content(BuildContext context, List<AppNotification> items, bool isRTL) {
-    if (items.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(LucideIcons.bellOff, size: 36, color: SchooKeepColors.textSecondary),
-              const SizedBox(height: 12),
-              Text(isRTL ? 'لا توجد إشعارات' : 'No notifications yet',
-                  style: const TextStyle(color: SchooKeepColors.textSecondary)),
-            ],
-          ),
-        ),
-      );
-    }
-    final unreadCount = items.where((n) => n.isUnread).length;
-    return RefreshIndicator(
-      onRefresh: () => context.read<ParentNotificationsCubit>().load(),
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (unreadCount > 0) ...[
-            Text(
-              isRTL ? '$unreadCount غير مقروء' : '$unreadCount unread',
-              style: const TextStyle(fontSize: 13, color: SchooKeepColors.textSecondary),
-            ),
-            const SizedBox(height: 12),
-          ],
-          for (final n in items) ...[
-            _notificationCard(context, n, isRTL),
-            const SizedBox(height: 12),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _notificationCard(BuildContext context, AppNotification n, bool isRTL) {
-    final cfg = _typeConfig(n.type);
-    final card = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(color: cfg.bg, shape: BoxShape.circle),
-          alignment: Alignment.center,
-          child: Icon(cfg.icon, size: 20, color: cfg.color),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      n.title ?? (isRTL ? 'إشعار' : 'Notification'),
-                      style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: SchooKeepColors.textPrimary),
-                    ),
-                  ),
-                  if (n.isUnread) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                          color: SchooKeepColors.primary, shape: BoxShape.circle),
-                    ),
-                  ],
-                ],
-              ),
-              if ((n.body ?? '').isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(n.body!,
-                    style: const TextStyle(fontSize: 13, color: SchooKeepColors.textSecondary)),
-              ],
-              const SizedBox(height: 6),
-              Text(_timeAgo(isRTL, n.createdAt),
-                  style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary)),
-            ],
-          ),
-        ),
-      ],
-    );
-
-    return SchooKeepCard(
-      color: n.isUnread ? const Color(0xFFEFF6FF) : SchooKeepColors.surface,
-      borderColor: n.isUnread ? SchooKeepColors.primary : SchooKeepColors.border,
-      onTap: n.isUnread
-          ? () => context.read<ParentNotificationsCubit>().markRead(n.id)
-          : null,
-      child: card,
-    );
-  }
-
-  ({IconData icon, Color color, Color bg}) _typeConfig(String? type) {
-    switch (type) {
-      case 'emergency':
-        return (icon: LucideIcons.alertTriangle, color: SchooKeepColors.error, bg: const Color(0xFFFEE2E2));
-      case 'medication':
-        return (icon: LucideIcons.pill, color: SchooKeepColors.primary, bg: const Color(0xFFEFF6FF));
-      case 'clinic':
-        return (icon: LucideIcons.stethoscope, color: const Color(0xFF0369A1), bg: const Color(0xFFF0F9FF));
-      case 'document':
-        return (icon: LucideIcons.fileText, color: SchooKeepColors.warning, bg: SchooKeepColors.amberChipBg);
-      case 'weather':
-        return (icon: LucideIcons.cloudRain, color: const Color(0xFF0369A1), bg: const Color(0xFFF0F9FF));
-      default:
-        return (icon: LucideIcons.bell, color: SchooKeepColors.textSecondary, bg: const Color(0xFFF3F4F6));
-    }
-  }
-
-  static String _timeAgo(bool isRTL, DateTime? dt) {
-    if (dt == null) return '—';
-    final diff = DateTime.now().difference(dt.toLocal());
-    if (diff.inMinutes < 1) return isRTL ? 'الآن' : 'just now';
-    if (diff.inMinutes < 60) return isRTL ? 'قبل ${diff.inMinutes} د' : '${diff.inMinutes} min ago';
-    if (diff.inHours < 24) return isRTL ? 'قبل ${diff.inHours} س' : '${diff.inHours} hr ago';
-    if (diff.inDays == 1) return isRTL ? 'منذ يوم' : '1 day ago';
-    return isRTL ? 'قبل ${diff.inDays} أيام' : '${diff.inDays} days ago';
   }
 }

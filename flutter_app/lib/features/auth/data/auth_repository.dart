@@ -89,6 +89,21 @@ class AuthRepository {
     return user;
   }
 
+  /// Version of the privacy notice shown in the app; change it when the text changes.
+  static const String privacyVersion = 'jo-2026-12';
+
+  /// Records on the server that the user accepted the privacy notice.
+  Future<AuthUser> acceptPrivacy() async {
+    try {
+      final res = await _api.dio.post('/auth/privacy', data: {'version': privacyVersion});
+      final user = AuthUser.fromJson(res.data['user'] as Map<String, dynamic>);
+      Session.signIn(user);
+      return user;
+    } on DioException catch (e) {
+      throw AuthException(_messageFor(e));
+    }
+  }
+
   Future<void> changePassword(String current, String next) async {
     try {
       await _api.dio.post('/auth/password', data: {

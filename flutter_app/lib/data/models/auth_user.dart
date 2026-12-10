@@ -44,6 +44,8 @@ class AuthUser extends Equatable {
     this.avatarUrl,
     this.locale,
     this.children = const [],
+    this.privacyAcceptedAt,
+    this.privacyVersion,
   });
 
   final int id;
@@ -59,6 +61,8 @@ class AuthUser extends Equatable {
   final String? avatarUrl;
   final String? locale;
   final List<ChildSummary> children;
+  final DateTime? privacyAcceptedAt;
+  final String? privacyVersion;
 
   bool get isNurse => role == 'nurse';
   bool get isParent => role == 'parent';
@@ -82,6 +86,8 @@ class AuthUser extends Equatable {
       children: (json['children'] as List? ?? const [])
           .map((c) => ChildSummary.fromJson(c as Map<String, dynamic>))
           .toList(),
+      privacyAcceptedAt: DateTime.tryParse(json['privacy_accepted_at'] as String? ?? ''),
+      privacyVersion: json['privacy_version'] as String?,
     );
   }
 

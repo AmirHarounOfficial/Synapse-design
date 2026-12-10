@@ -32,6 +32,8 @@ class User extends Authenticatable
         'license_expiry',
         'is_active',
         'locale',
+        'privacy_accepted_at',
+        'privacy_version',
     ];
 
     protected $hidden = [
@@ -47,6 +49,7 @@ class User extends Authenticatable
             'role' => Role::class,
             'license_expiry' => 'date',
             'is_active' => 'boolean',
+            'privacy_accepted_at' => 'datetime',
         ];
     }
 

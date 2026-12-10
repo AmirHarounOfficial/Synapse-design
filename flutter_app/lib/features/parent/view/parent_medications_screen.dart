@@ -1,251 +1,477 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../../core/di/service_locator.dart';
 import '../../../core/localization/l10n_ext.dart';
-import '../../../core/network/data_state.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../../data/models/auth_user.dart';
+import '../../../data/models/dose_administration.dart';
+import '../../../data/models/home_dose_report.dart';
+import '../../../data/models/medication.dart';
+import '../../../data/repositories/care_repository.dart';
 import '../../../data/repositories/medication_repository.dart';
-import '../cubit/parent_medications_cubit.dart';
+import '../widgets/labels.dart';
+import '../widgets/load_cubit.dart';
+import '../widgets/parent_ui.dart';
 
-/// Legacy `/parent` portal "Medications" tab. Wired to `GET /medications`
-/// (+ `GET /dose-administrations`): lists the child's medications with status,
-/// dosage, low-supply flag and last-administered time. Read-only for parents —
-/// the React original was a placeholder, so the layout follows the app's
-/// medication design system.
+/// `/parent/app/medications`: the child's medications with their state in the
+/// Jordan hand-off (parent approves with the prescription → nurse checks →
+/// active), the doses given at school and the doses reported from home.
 class ParentMedicationsScreen extends StatelessWidget {
   const ParentMedicationsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => ParentMedicationsCubit(sl<MedicationRepository>()),
-      child: const _ParentMedicationsView(),
+    return DefaultTabController(
+      length: 3,
+      child: ParentPage(
+        title: context.tr(en: 'Medications', ar: 'الأدوية'),
+        inShell: true,
+        showAiButton: true,
+        actions: [
+          IconButton(
+            tooltip: context.tr(en: 'Add a medication', ar: 'إضافة دواء'),
+            onPressed: () => context.push('/parent/app/medications/new'),
+            icon: const Icon(LucideIcons.plusCircle, color: SchooKeepColors.primary),
+          ),
+        ],
+        body: ChildScope(
+          builder: (context, child) => Column(
+            children: [
+              Material(
+                color: SchooKeepColors.surface,
+                child: TabBar(
+                  labelColor: SchooKeepColors.primary,
+                  indicatorColor: SchooKeepColors.primary,
+                  unselectedLabelColor: SchooKeepColors.textSecondary,
+                  tabs: [
+                    Tab(text: context.tr(en: 'Medications', ar: 'الأدوية')),
+                    Tab(text: context.tr(en: 'At school', ar: 'في المدرسة')),
+                    Tab(text: context.tr(en: 'At home', ar: 'في المنزل')),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _MedicationList(child: child),
+                    _SchoolDoses(child: child),
+                    _HomeDoses(child: child),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
-class _ParentMedicationsView extends StatelessWidget {
-  const _ParentMedicationsView();
+class _MedicationList extends StatelessWidget {
+  const _MedicationList({required this.child});
+
+  final ChildSummary child;
 
   @override
   Widget build(BuildContext context) {
-    final isRTL = context.isRTL;
-    return SchooKeepScaffold(
-      reserveBottomNav: true,
-      appBar: SchooKeepAppBar(
-        title: isRTL ? 'الأدوية' : 'Medications',
+    return LoadView<List<Medication>>(
+      load: () async {
+        final items = (await sl<MedicationRepository>().list(studentId: child.id)).items;
+        int rank(Medication m) => m.awaitsParent ? 0 : m.isPending ? 1 : m.isApproved ? 2 : m.isSuspended ? 3 : 4;
+        return items..sort((a, b) => rank(a).compareTo(rank(b)));
+      },
+      isEmpty: (l) => l.isEmpty,
+      empty: EmptyState(
+        icon: LucideIcons.pill,
+        title: context.tr(en: 'No medications at school', ar: 'لا توجد أدوية في المدرسة'),
+        message: context.tr(
+          en: 'If ${firstName(context, child)} needs a medicine at school, add it with the doctor\'s prescription. The nurse checks it before any dose is given.',
+          ar: 'إذا احتاج ${firstName(context, child)} إلى دواء في المدرسة فأضفه مع الوصفة الطبية. تراجعه الممرضة قبل إعطاء أي جرعة.',
+        ),
+        action: SchooKeepButton(
+          label: context.tr(en: 'Add a medication', ar: 'إضافة دواء'),
+          icon: LucideIcons.plus,
+          fullWidth: false,
+          onPressed: () => context.push('/parent/app/medications/new'),
+        ),
       ),
-      body: BlocBuilder<ParentMedicationsCubit, DataState<List<ParentMedicationItem>>>(
-        builder: (context, state) {
-          return switch (state) {
-            DataLoading() => const Padding(
-                padding: EdgeInsets.all(48),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            DataError(:final message) => _errorView(context, message, isRTL),
-            DataLoaded(:final data) => _content(context, data, isRTL),
-          };
-        },
-      ),
-    );
-  }
-
-  Widget _errorView(BuildContext context, String message, bool isRTL) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+      builder: (context, meds, reload) => RefreshIndicator(
+        onRefresh: reload,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
           children: [
-            const Icon(LucideIcons.wifiOff, size: 36, color: SchooKeepColors.textSecondary),
-            const SizedBox(height: 12),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: SchooKeepColors.textSecondary)),
-            const SizedBox(height: 16),
-            SchooKeepButton(
-              label: isRTL ? 'إعادة المحاولة' : 'Retry',
-              fullWidth: false,
-              onPressed: () => context.read<ParentMedicationsCubit>().load(),
+            NoticeBox(
+              icon: LucideIcons.info,
+              text: context.tr(
+                en: 'No dose is given at school until you approve the medication with the doctor\'s prescription and the nurse has checked it.',
+                ar: 'لا تُعطى أي جرعة في المدرسة قبل موافقتك على الدواء مع الوصفة الطبية ومراجعة الممرضة لها.',
+              ),
             ),
+            for (final m in meds) MedicationCard(medication: m, onChanged: reload),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _content(BuildContext context, List<ParentMedicationItem> items, bool isRTL) {
-    return RefreshIndicator(
-      onRefresh: () => context.read<ParentMedicationsCubit>().load(),
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _readOnlyNotice(isRTL),
-          const SizedBox(height: 16),
-          if (items.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 48),
-              child: Center(
-                child: Text(isRTL ? 'لا توجد أدوية مسجلة' : 'No medications on file',
-                    style: const TextStyle(color: SchooKeepColors.textSecondary)),
-              ),
-            )
-          else
-            for (final item in items) ...[
-              _medicationCard(item, isRTL),
-              const SizedBox(height: 12),
-            ],
-        ],
-      ),
-    );
+/// One medication with its state and the parent's next step.
+class MedicationCard extends StatelessWidget {
+  const MedicationCard({super.key, required this.medication, required this.onChanged});
+
+  final Medication medication;
+  final Future<void> Function() onChanged;
+
+  Future<void> _open(BuildContext context) async {
+    await context.push('/parent/app/medications/${medication.id}');
+    await onChanged();
   }
 
-  Widget _readOnlyNotice(bool isRTL) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: SchooKeepColors.background,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: SchooKeepColors.border),
-      ),
-      child: Row(
-        children: [
-          const Icon(LucideIcons.lock, size: 16, color: SchooKeepColors.textSecondary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              isRTL
-                  ? 'تُدار جميع الأدوية وتُسجَّل بواسطة ممرضة المدرسة.'
-                  : 'All medications are managed and logged by the school nurse.',
-              style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _medicationCard(ParentMedicationItem item, bool isRTL) {
-    final med = item.medication;
-    final name = isRTL ? (med.nameAr ?? med.name) : med.name;
-    final last = item.administrations.isEmpty
-        ? null
-        : (item.administrations
-            .map((a) => a.administeredAt ?? a.scheduledFor)
-            .where((s) => s != null && s.isNotEmpty)
-            .toList()
-          ..sort((a, b) => (b ?? '').compareTo(a ?? ''))).firstOrNull;
-    final status = _statusConfig(med.status, isRTL);
-
+  @override
+  Widget build(BuildContext context) {
+    final m = medication;
+    final state = medicationState(context, m);
     return SchooKeepCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      onTap: () => _open(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: const BoxDecoration(color: Color(0xFFEFF6FF), shape: BoxShape.circle),
-                alignment: Alignment.center,
-                child: const Icon(LucideIcons.pill, size: 20, color: SchooKeepColors.primary),
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name,
-                        style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: SchooKeepColors.textPrimary)),
-                    if ((med.dosage ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(med.dosage!,
-                          style: const TextStyle(fontSize: 13, color: SchooKeepColors.textSecondary)),
-                    ],
+                    Text(medicationName(context, m), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    if (m.dosage != null) Text(m.dosage!, style: const TextStyle(color: SchooKeepColors.textSecondary)),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              SchooKeepBadge(
-                label: status.label,
-                background: status.bg,
-                foreground: status.fg,
-                fontSize: 11,
-              ),
+              StatusChip(state.text, state.color),
             ],
           ),
-          if ((med.instructions ?? '').isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(med.instructions!,
-                style: const TextStyle(fontSize: 13, color: SchooKeepColors.textPrimary)),
-          ],
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Icon(LucideIcons.clock, size: 14, color: SchooKeepColors.textSecondary),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  last == null
-                      ? (isRTL ? 'لم تُعطَ بعد' : 'Not yet administered')
-                      : (isRTL ? 'آخر جرعة: ${_formatTime(last)}' : 'Last dose: ${_formatTime(last)}'),
-                  style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary),
-                ),
+          if (m.doses.isNotEmpty)
+            InfoLine(LucideIcons.clock, m.doses.map((d) => d.scheduledTime).nonNulls.join(' · ')),
+          if (m.instructions?.isNotEmpty ?? false) InfoLine(LucideIcons.info, m.instructions!),
+          if (m.isDeclined && m.declinedReason != null)
+            InfoLine(LucideIcons.xCircle, context.tr(en: 'Reason: ${m.declinedReason}', ar: 'السبب: ${m.declinedReason}'),
+                color: SchooKeepColors.error),
+          if (m.isSuspended && m.suspendedReason != null)
+            InfoLine(LucideIcons.pauseCircle,
+                context.tr(en: 'Paused: ${m.suspendedReason}', ar: 'سبب الإيقاف: ${m.suspendedReason}')),
+          if (m.isLowSupply)
+            InfoLine(
+              LucideIcons.alertTriangle,
+              context.tr(
+                en: 'Supply at school is low (${m.supplyCount} left). Please send more.',
+                ar: 'الكمية في المدرسة قليلة (متبقٍ ${m.supplyCount}). يرجى إرسال المزيد.',
               ),
-            ],
-          ),
-          if (med.isLowSupply) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(LucideIcons.alertTriangle, size: 14, color: SchooKeepColors.warning),
-                const SizedBox(width: 6),
-                Text(
-                  isRTL ? 'المخزون منخفض' : 'Low supply',
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w500, color: SchooKeepColors.warning),
-                ),
-              ],
+              color: SchooKeepColors.warning,
             ),
-          ],
+          if (m.awaitsNurse && !m.hasPrescription)
+            InfoLine(
+              LucideIcons.fileWarning,
+              context.tr(
+                en: 'No prescription attached yet. The nurse needs it to approve.',
+                ar: 'لم تُرفق وصفة طبية بعد. تحتاجها الممرضة للموافقة.',
+              ),
+              color: SchooKeepColors.warning,
+            ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (m.awaitsParent)
+                _SmallButton(
+                  label: context.tr(en: 'Review and approve', ar: 'مراجعة وموافقة'),
+                  icon: LucideIcons.checkCircle,
+                  onTap: () => _open(context),
+                  filled: true,
+                ),
+              if (m.awaitsParent)
+                _SmallButton(
+                  label: context.tr(en: 'Decline', ar: 'رفض'),
+                  icon: LucideIcons.xCircle,
+                  color: SchooKeepColors.error,
+                  onTap: () async {
+                    if (await declineMedication(context, m)) await onChanged();
+                  },
+                ),
+              if (m.awaitsNurse && !m.hasPrescription)
+                _SmallButton(
+                  label: context.tr(en: 'Attach prescription', ar: 'إرفاق الوصفة'),
+                  icon: LucideIcons.paperclip,
+                  onTap: () => _open(context),
+                  filled: true,
+                ),
+              if (m.isApproved)
+                _SmallButton(
+                  label: context.tr(en: 'Pause at school', ar: 'إيقاف مؤقت في المدرسة'),
+                  icon: LucideIcons.pauseCircle,
+                  onTap: () async {
+                    if (await pauseMedication(context, m)) await onChanged();
+                  },
+                ),
+              if (m.isSuspended)
+                _SmallButton(
+                  label: context.tr(en: 'Resume', ar: 'استئناف'),
+                  icon: LucideIcons.playCircle,
+                  onTap: () async {
+                    if (await resumeMedication(context, m)) await onChanged();
+                  },
+                ),
+            ],
+          ),
         ],
       ),
     );
   }
+}
 
-  ({String label, Color bg, Color fg}) _statusConfig(String? status, bool isRTL) {
-    switch (status) {
-      case 'active':
-      case 'approved':
-        return (label: isRTL ? 'نشط' : 'Active', bg: SchooKeepColors.greenChipBg, fg: SchooKeepColors.greenChipText);
-      case 'pending':
-        return (label: isRTL ? 'قيد الموافقة' : 'Pending', bg: SchooKeepColors.amberChipBg, fg: SchooKeepColors.amberText);
-      case 'declined':
-        return (label: isRTL ? 'مرفوض' : 'Declined', bg: const Color(0xFFFEE2E2), fg: SchooKeepColors.error);
-      default:
-        return (label: status ?? (isRTL ? 'غير معروف' : 'Unknown'), bg: const Color(0xFFF3F4F6), fg: SchooKeepColors.textSecondary);
-    }
+class _SmallButton extends StatelessWidget {
+  const _SmallButton({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.color = SchooKeepColors.primary,
+    this.filled = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final Color color;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = filled
+        ? FilledButton.styleFrom(backgroundColor: color, visualDensity: VisualDensity.compact)
+        : OutlinedButton.styleFrom(
+            foregroundColor: color,
+            side: BorderSide(color: color),
+            visualDensity: VisualDensity.compact,
+          );
+    return filled
+        ? FilledButton.icon(style: style, onPressed: onTap, icon: Icon(icon, size: 16), label: Text(label))
+        : OutlinedButton.icon(style: style, onPressed: onTap, icon: Icon(icon, size: 16), label: Text(label));
   }
+}
 
-  String _formatTime(String? iso) {
-    if (iso == null || iso.isEmpty) return '—';
-    final dt = DateTime.tryParse(iso);
-    if (dt == null) return iso;
-    final local = dt.toLocal();
-    final hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
-    final period = local.hour < 12 ? 'AM' : 'PM';
-    final mm = local.minute.toString().padLeft(2, '0');
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-    return '$hour12:$mm $period (${months[local.month - 1]} ${local.day})';
+// ---- Actions shared with the detail screen ----
+
+Future<bool> declineMedication(BuildContext context, Medication m) async {
+  final reason = await askReason(
+    context,
+    title: context.tr(en: 'Decline this medication?', ar: 'رفض هذا الدواء؟'),
+    message: context.tr(
+      en: 'The nurse will not give ${medicationName(context, m)} at school and will see your reason.',
+      ar: 'لن تعطي الممرضة ${medicationName(context, m)} في المدرسة وسترى سببك.',
+    ),
+    hint: context.tr(en: 'Reason', ar: 'السبب'),
+    confirmLabel: context.tr(en: 'Decline', ar: 'رفض'),
+    danger: true,
+  );
+  if (reason == null || !context.mounted) return false;
+  return runAction(
+    context,
+    () => sl<MedicationRepository>().decline(m.id, reason),
+    success: context.tr(en: 'Medication declined. The nurse was told.', ar: 'تم رفض الدواء وإبلاغ الممرضة.'),
+  );
+}
+
+Future<bool> pauseMedication(BuildContext context, Medication m) async {
+  final reason = await askReason(
+    context,
+    title: context.tr(en: 'Pause the school dose?', ar: 'إيقاف الجرعة المدرسية مؤقتاً؟'),
+    message: context.tr(
+      en: 'The nurse will not give ${medicationName(context, m)} until you resume it.',
+      ar: 'لن تعطي الممرضة ${medicationName(context, m)} حتى تستأنفه.',
+    ),
+    hint: context.tr(en: 'Reason (for example: doctor stopped it)', ar: 'السبب (مثلاً: أوقفه الطبيب)'),
+    confirmLabel: context.tr(en: 'Pause', ar: 'إيقاف مؤقت'),
+  );
+  if (reason == null || !context.mounted) return false;
+  return runAction(
+    context,
+    () => sl<MedicationRepository>().suspend(m.id, reason),
+    success: context.tr(en: 'Paused. The nurse was told.', ar: 'تم الإيقاف المؤقت وإبلاغ الممرضة.'),
+  );
+}
+
+Future<bool> resumeMedication(BuildContext context, Medication m) async {
+  final ok = await confirmDialog(
+    context,
+    title: context.tr(en: 'Resume the school dose?', ar: 'استئناف الجرعة المدرسية؟'),
+    message: context.tr(
+      en: 'The nurse may give ${medicationName(context, m)} again as prescribed.',
+      ar: 'يمكن للممرضة إعطاء ${medicationName(context, m)} مجدداً حسب الوصفة.',
+    ),
+    confirmLabel: context.tr(en: 'Resume', ar: 'استئناف'),
+  );
+  if (!ok || !context.mounted) return false;
+  return runAction(
+    context,
+    () => sl<MedicationRepository>().resume(m.id),
+    success: context.tr(en: 'Resumed.', ar: 'تم الاستئناف.'),
+  );
+}
+
+// ---- Doses given at school ----
+
+class _SchoolDoses extends StatelessWidget {
+  const _SchoolDoses({required this.child});
+
+  final ChildSummary child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LoadView<(List<DoseAdministration>, Map<int, Medication>)>(
+      load: () async {
+        final repo = sl<MedicationRepository>();
+        final (doses, meds) = await (repo.doseAdministrations(studentId: child.id), repo.list(studentId: child.id)).wait;
+        return (doses.items, {for (final m in meds.items) m.id: m});
+      },
+      isEmpty: (d) => d.$1.isEmpty,
+      empty: EmptyState(
+        icon: LucideIcons.clipboardList,
+        title: context.tr(en: 'No doses recorded at school', ar: 'لا توجد جرعات مسجلة في المدرسة'),
+        message: context.tr(
+          en: 'Every dose the nurse gives, misses or that the child refuses appears here.',
+          ar: 'تظهر هنا كل جرعة تعطيها الممرضة أو تفوت أو يرفضها الطفل.',
+        ),
+      ),
+      builder: (context, data, reload) {
+        final (doses, meds) = data;
+        return RefreshIndicator(
+          onRefresh: reload,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+            children: [for (final d in doses) DoseTile(dose: d, medication: meds[d.medicationId])],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class DoseTile extends StatelessWidget {
+  const DoseTile({super.key, required this.dose, this.medication});
+
+  final DoseAdministration dose;
+  final Medication? medication;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = doseStatus(context, dose.status);
+    final at = parseDate(dose.administeredAt) ?? parseDate(dose.scheduledFor);
+    return SchooKeepCard(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          Icon(LucideIcons.pill, color: s.color, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  medication == null ? context.tr(en: 'Medication', ar: 'دواء') : medicationName(context, medication!),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(fmtDateTime(at), style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary)),
+                if (dose.notes?.isNotEmpty ?? false)
+                  Text(dose.notes!, style: const TextStyle(fontSize: 12, color: SchooKeepColors.textSecondary)),
+              ],
+            ),
+          ),
+          StatusChip(s.text, s.color),
+        ],
+      ),
+    );
+  }
+}
+
+// ---- Doses given at home ----
+
+class _HomeDoses extends StatelessWidget {
+  const _HomeDoses({required this.child});
+
+  final ChildSummary child;
+
+  @override
+  Widget build(BuildContext context) {
+    final report = SchooKeepButton(
+      label: context.tr(en: 'Report a dose given at home', ar: 'الإبلاغ عن جرعة أُعطيت بالمنزل'),
+      icon: LucideIcons.plus,
+      onPressed: () => context.push('/parent/app/report-home-dose'),
+    );
+    return LoadView<List<HomeDoseReport>>(
+      load: () async => (await sl<CareRepository>().homeDoseReports(studentId: child.id)).items,
+      isEmpty: (l) => l.isEmpty,
+      empty: EmptyState(
+        icon: LucideIcons.home,
+        title: context.tr(en: 'No home doses reported', ar: 'لم يُبلّغ عن جرعات منزلية'),
+        message: context.tr(
+          en: 'If you gave a medicine this morning, tell the nurse so it is not given twice.',
+          ar: 'إذا أعطيت دواءً هذا الصباح فأبلغ الممرضة حتى لا يُعطى مرتين.',
+        ),
+        action: report,
+      ),
+      builder: (context, reports, reload) => RefreshIndicator(
+        onRefresh: reload,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+          children: [
+            report,
+            const SizedBox(height: 12),
+            for (final r in reports) HomeDoseTile(report: r),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class HomeDoseTile extends StatelessWidget {
+  const HomeDoseTile({super.key, required this.report});
+
+  final HomeDoseReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = report;
+    return SchooKeepCard(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  [r.medicationName, ?r.dosage].join(' · '),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              r.isAcknowledged
+                  ? StatusChip(context.tr(en: 'Seen by the nurse', ar: 'اطّلعت عليه الممرضة'), SchooKeepColors.accent,
+                      icon: LucideIcons.checkCheck)
+                  : StatusChip(context.tr(en: 'Not seen yet', ar: 'لم يُطّلع عليه بعد'), SchooKeepColors.warning),
+            ],
+          ),
+          InfoLine(LucideIcons.clock, context.tr(en: 'Given at ${fmtDateTime(r.givenAt)}', ar: 'أُعطيت في ${fmtDateTime(r.givenAt)}')),
+          if (r.notes?.isNotEmpty ?? false) InfoLine(LucideIcons.stickyNote, r.notes!),
+        ],
+      ),
+    );
   }
 }

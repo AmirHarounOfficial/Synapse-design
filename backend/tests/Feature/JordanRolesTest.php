@@ -408,4 +408,31 @@ class JordanRolesTest extends TestCase
         $this->actingAs($driver)->postJson("/api/bus-routes/{$route->id}/finish")
             ->assertOk()->assertJsonPath('still_on_board', [$student->name]);
     }
+
+    public function test_group_message_read_state_is_per_parent(): void
+    {
+        $nurse = User::where('email', 'nurse@schookeep.jo')->first();
+        $omar = User::where('email', 'parent@schookeep.jo')->first();
+        $sara = User::where('email', 'parent2@schookeep.jo')->first();
+
+        $id = $this->actingAs($nurse)->postJson('/api/messages', [
+            'subject' => 'Flu season', 'body' => 'Please keep sick children at home.',
+            'recipient_type' => 'sector', 'target_sector' => 'all_parents',
+        ])->assertCreated()->json('data.id');
+
+        $this->actingAs($omar)->postJson("/api/messages/{$id}/read")->assertOk()->assertJsonPath('data.status', 'read');
+        $this->actingAs($sara)->getJson("/api/messages/{$id}")->assertOk()->assertJsonPath('data.status', 'unread');
+        $unread = collect($this->actingAs($sara)->getJson('/api/messages?status=unread')->json('data'))->pluck('id');
+        $this->assertContains($id, $unread);
+        $unreadOmar = collect($this->actingAs($omar)->getJson('/api/messages?status=unread')->json('data'))->pluck('id');
+        $this->assertNotContains($id, $unreadOmar);
+    }
+
+    public function test_privacy_acceptance_is_recorded(): void
+    {
+        $omar = User::where('email', 'parent@schookeep.jo')->first();
+        $this->actingAs($omar)->postJson('/api/auth/privacy', ['version' => 'jo-2026-12'])
+            ->assertOk()->assertJsonPath('user.privacy_version', 'jo-2026-12');
+        $this->assertNotNull($omar->fresh()->privacy_accepted_at);
+    }
 }

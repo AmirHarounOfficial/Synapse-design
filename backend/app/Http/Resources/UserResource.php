@@ -24,6 +24,8 @@ class UserResource extends JsonResource
             'license_expiry' => $this->license_expiry?->toDateString(),
             'is_active' => $this->is_active,
             'locale' => $this->locale,
+            'privacy_accepted_at' => $this->privacy_accepted_at?->toIso8601String(),
+            'privacy_version' => $this->privacy_version,
             'school' => new SchoolResource($this->whenLoaded('school')),
             'children' => $this->whenLoaded('children', fn () => $this->children->map(fn ($s) => [
                 'id' => $s->id,

@@ -47,6 +47,18 @@ class Message extends Model
         return $this->belongsTo(User::class, 'recipient_id');
     }
 
+    /** Group messages: who has read it (see isShared()). */
+    public function reads(): HasMany
+    {
+        return $this->hasMany(MessageRead::class);
+    }
+
+    /** Sent to a group, so each person has their own read state. */
+    public function isShared(): bool
+    {
+        return in_array($this->recipient_type, ['sector', 'multi'], true);
+    }
+
     public function replies(): HasMany
     {
         return $this->hasMany(Message::class, 'parent_message_id');

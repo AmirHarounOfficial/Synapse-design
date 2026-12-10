@@ -60,6 +60,18 @@ class AuthController extends Controller
         return response()->json(['user' => $this->present($request->user())]);
     }
 
+    /// POST /api/auth/privacy {version} — records that the user accepted the
+    /// privacy notice (Jordan's Personal Data Protection Law asks for consent).
+    public function acceptPrivacy(Request $request): JsonResponse
+    {
+        $data = $request->validate(['version' => ['required', 'string', 'max:32']]);
+        $user = $request->user();
+        $user->update(['privacy_accepted_at' => now(), 'privacy_version' => $data['version']]);
+        \App\Support\Audit::record($user, 'privacy.accepted', $user);
+
+        return response()->json(['user' => $this->present($user)]);
+    }
+
     /// POST /api/auth/password {current_password, password, password_confirmation}
     public function changePassword(Request $request): JsonResponse
     {
