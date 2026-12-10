@@ -53,6 +53,19 @@ class ParentController extends Controller
         return response()->json(['message' => 'Parent account deactivated.']);
     }
 
+    /// POST /api/parents/{user}/reset-password — the nurse gives a parent who
+    /// forgot their password a one-time password (there is no office in Jordan).
+    public function resetPassword(Request $request, User $user)
+    {
+        abort_unless($user->school_id === $request->user()->school_id && $user->isParent(), 404);
+        $password = Str::password(12, symbols: false);
+        $user->update(['password' => $password]);
+        $user->tokens()->delete();
+        Audit::record($request->user(), 'account.password_reset', $user);
+
+        return response()->json(['message' => 'Temporary password created.', 'temporary_password' => $password]);
+    }
+
     private function presentInvitation(ParentInvitation $i): array
     {
         return [

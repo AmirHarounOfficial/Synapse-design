@@ -130,6 +130,7 @@ Route::middleware('role:nurse')->group(function () {
     Route::post('staff/{user}/reset-password', [StaffController::class, 'resetPassword']);
     Route::get('parents', [ParentController::class, 'index']);
     Route::post('parents/{user}/deactivate', [ParentController::class, 'deactivate']);
+    Route::post('parents/{user}/reset-password', [ParentController::class, 'resetPassword']);
     Route::get('parent-invitations', [ParentController::class, 'invitations']);
     Route::post('parent-invitations', [ParentController::class, 'invite']);
     Route::delete('parent-invitations/{invitation}', [ParentController::class, 'revoke']);

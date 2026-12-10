@@ -372,4 +372,17 @@ class JordanRolesTest extends TestCase
         $this->getJson('/api/audit-logs')->assertOk()->assertJsonFragment(['action' => 'clinic_visit.created']);
         $this->assertTrue($this->notified($this->omar(), 'clinic_visit'));
     }
+
+    public function test_nurse_can_reset_a_parent_password_but_a_parent_cannot(): void
+    {
+        $nurse = User::where('email', 'nurse@schookeep.jo')->first();
+        $parent = User::where('email', 'parent@schookeep.jo')->first();
+        $other = User::where('email', 'parent2@schookeep.jo')->first();
+
+        $this->actingAs($other)->postJson("/api/parents/{$parent->id}/reset-password")->assertForbidden();
+
+        $temp = $this->actingAs($nurse)->postJson("/api/parents/{$parent->id}/reset-password")
+            ->assertOk()->json('temporary_password');
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check($temp, $parent->fresh()->password));
+    }
 }

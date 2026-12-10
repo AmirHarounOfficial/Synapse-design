@@ -123,8 +123,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 8),
                       Text(
                         isRTL
-                            ? 'تتم إدارة حسابات SchooKeep مركزياً من قبل مدرستك. يرجى التواصل مع مسؤول المدرسة لإعادة تعيين كلمة المرور أو استعادة الوصول إلى حسابك.'
-                            : 'SchooKeep accounts are managed centrally by your school. Contact your school administrator to reset your password or restore access to your account.',
+                            ? 'تدير ممرضة المدرسة حسابات SchooKeep. تواصل مع ممرضة المدرسة لإعادة تعيين كلمة المرور، وستعطيك كلمة مرور مؤقتة.'
+                            : 'The school nurse manages SchooKeep accounts. Contact the school nurse to reset your password; you will get a temporary password.',
                         style: const TextStyle(fontSize: 14, color: SchooKeepColors.textSecondary, height: 1.5),
                       ),
                     ],
@@ -285,8 +285,24 @@ class _LoginScreenState extends State<LoginScreen> {
                       const Expanded(child: Divider(color: SchooKeepColors.border)),
                     ]),
                     const SizedBox(height: 16),
+                    SizedBox(
+                      height: 48,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(LucideIcons.ticket, size: 18),
+                        label: Text(isRTL ? 'لديّ رمز دعوة من المدرسة' : 'I have a school invitation code'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: SchooKeepColors.primary,
+                          side: const BorderSide(color: SchooKeepColors.primary),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () => context.go('/parent/onboarding/code'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Text(
-                      isRTL ? 'اتصل بمسؤول المدرسة الخاص بك' : 'Contact your school administrator',
+                      isRTL
+                          ? 'أولياء الأمور: تعطيك ممرضة المدرسة رمز الدعوة. الموظفون: تنشئ الممرضة حسابك.'
+                          : 'Parents: the school nurse gives you the invitation code. Staff: the nurse creates your account.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 13, color: SchooKeepColors.textSecondary),
                     ),

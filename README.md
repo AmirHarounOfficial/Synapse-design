@@ -1,11 +1,12 @@
+# SchooKeep Jordan
 
-  # Design Synapse Health App
+School health app for Jordan: a separate copy of the Saudi SchooKeep, cut down from twelve roles to
+the three a Jordanian school uses — **nurse**, **parent** and **bus driver**.
 
-  This is a code bundle for Design Synapse Health App. The original project is available at https://www.figma.com/design/ClkViXmyAFOKQMtnH1qGPL/Design-Synapse-Health-App.
+- [Jordan_Version_Role_Design.md](Jordan_Version_Role_Design.md) — who does what now, what moved
+  to which role, what was dropped, and the decisions behind it.
+- [backend/](backend/README.md) — Laravel 12 API (run it first).
+- [flutter_app/](flutter_app/README.md) — the Flutter app.
 
-  ## Running the code
-
-  Run `npm i` to install the dependencies.
-
-  Run `npm run dev` to start the development server.
-  "# Synapse-design" 
+The other documents in this folder (`Saudi_Market_Transition_Report.md`,
+`Synapse_UAE_Antigravity_Implementation_Plan.md`, …) describe earlier versions and are kept as history.

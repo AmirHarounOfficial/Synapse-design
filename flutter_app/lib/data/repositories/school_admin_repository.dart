@@ -23,6 +23,12 @@ class SchoolAdminRepository {
 
   Future<void> deactivateParent(int id) => _api.dio.post('/parents/$id/deactivate');
 
+  /// Gives a parent who forgot their password a one-time password to hand over.
+  Future<String> resetParentPassword(int id) async {
+    final res = await _api.dio.post('/parents/$id/reset-password');
+    return (res.data as Map<String, dynamic>)['temporary_password'] as String;
+  }
+
   Future<Paginated<ParentInvitation>> invitations({String? status}) async {
     final res = await _api.dio.get('/parent-invitations', queryParameters: {'status': ?status});
     return Paginated.fromJson(res.data as Map<String, dynamic>, ParentInvitation.fromJson);
