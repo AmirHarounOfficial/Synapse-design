@@ -1,4 +1,4 @@
-package com.schookeep.schookeep
+package com.schookeep.jordan
 
 import io.flutter.embedding.android.FlutterActivity
 
