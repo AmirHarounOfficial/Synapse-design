@@ -122,3 +122,30 @@ Values in the Jordan copy, next to the Saudi ones.
 4. The missing hand-offs: consents, authorised persons, home-dose and pause, early dismissal, handover at the stop, notifications, messages.
 5. The moved screens: student records, accounts, advisories, reports, analytics for the nurse.
 6. Tests per role and per hand-off; a check of every screen in both languages.
+
+## 8. Status (2026-12-10)
+
+Built on branch `jordan` (local commits only, nothing pushed):
+
+- Server: three roles, per-role scoping, all hand-offs above, privacy consent record, per-person read
+  state for group messages, nurse resets staff and parent passwords. 27 feature tests pass.
+- App: role guard; nurse (health, gate, and the School area for running the school), parent
+  (per child, onboarding by invitation code), bus driver (route day, QR hand-over at the stop);
+  English and Arabic; no mock data; no AI key in the app. `flutter analyze` clean, tests pass.
+- Checked in a release web build against the demo server: sign-in for all three roles, the role
+  guard, the medication chain (parent approval → prescription → nurse check → active → parent
+  notified), parent home and pickup QR screen, driver start of trip and severe-allergy warning,
+  switching to Arabic.
+
+Still open:
+
+1. Revoke the OpenRouter key that was embedded in the Saudi app (it is in that app and in git history).
+2. Scan a parent's QR code with the nurse or driver scanner on a phone (the QR encoder is new and has
+   not been read by a real scanner yet; camera scanning cannot be tested in the web preview).
+3. The emergency button shows and copies 911 but cannot dial, and prescriptions cannot be opened in
+   another app: both need the `url_launcher` package (a new dependency).
+4. Lists load the first 50 items; the repositories accept a page number but the screens do not page yet.
+5. Server error messages (validation and refusals) are English only; the app's own fallback messages
+   are in both languages.
+6. Jordanian law, regulator and service names (section 5) need checking.
+7. `lucide_icons` is discontinued upstream; the app uses a patched copy in `flutter_app/packages/`.
